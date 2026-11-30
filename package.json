@@ -1,0 +1,8 @@
+{
+  "name": "passe-plugins",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "for t in */*.test.ts; do echo \"— $t\"; node --no-warnings \"$t\" || exit 1; done"
+  }
+}
