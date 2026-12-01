@@ -52,6 +52,10 @@ session group to switch to it. Navigation stays active. Each visible group takes
 letter in its label, in display order. Rows get `1`–`9`, then the remaining letters. Press a row's
 key to open its menu. `Escape` backs out of the menu first; outside a menu it releases the line.
 
+## machines
+
+[Run tasks in another machine](machines/README.md), route repositories to its worktrees and optionally tell the agent which environment it is using when the task starts.
+
 ## merge
 
 Provides `passe merge '<command>' --message <file.md>`, the merge ask card, and the `merge` agent

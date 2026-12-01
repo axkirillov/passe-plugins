@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import { parseSettings } from "./settings.ts";
+
+const box = { run: ["orb", "-m", "box"], files: "~/OrbStack/box", prompt: "Run project commands in this VM." };
+assert.deepEqual(parseSettings({}), { machines: [], route: [] });
+assert.deepEqual(parseSettings({ machines: { box }, route: { "org/*": "box" } }), {
+  machines: [{ name: "box", ...box, env: {}, shared: [], repos: "~/development/repos", worktrees: "~/development/worktrees" }],
+  route: [{ pattern: "org/*", machine: "box" }],
+});
+for (const [invalid, why] of [
+  [{ machines: [] }, /machines must be an object/],
+  [{ machines: { "bad name": box } }, /machine's name/],
+  [{ machines: { box: true } }, /machines.box must be an object/],
+  [{ machines: { box: {} } }, /machines.box.run/],
+  [{ machines: { box: { run: [] } } }, /machines.box.run/],
+  [{ machines: { box: { ...box, files: "relative" } } }, /machines.box.files/],
+  [{ machines: { box: { ...box, shared: ["relative"] } } }, /machines.box.shared/],
+  [{ machines: { box: { ...box, repos: "relative" } } }, /machines.box.repos/],
+  [{ machines: { box: { ...box, worktrees: "~/a/../b" } } }, /machines.box.worktrees/],
+  [{ machines: { box: { ...box, env: { "a b": "1" } } } }, /machines.box.env/],
+  [{ machines: { box: { ...box, env: { A: 1 } } } }, /machines.box.env/],
+  [{ machines: { box: { ...box, prompt: " " } } }, /machines.box.prompt/],
+  [{ machines: { box: { ...box, disk: 1 } } }, /unknown field machines.box.disk/],
+  [{ route: { "org/*": "missing" } }, /must name a machine/],
+  [{ machines: { box }, route: { "/org": "box" } }, /repository's path/],
+  [{ route: [] }, /route must be an object/],
+] as const) assert.throws(() => parseSettings(invalid), why);
