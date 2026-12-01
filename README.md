@@ -45,6 +45,13 @@ starts one session with the failures in its task.
 
 The worktree is named `fix-<title>-<MMDD-HHMMSS>`, or `fix-N-failures-<MMDD-HHMMSS>` for several.
 
+## line-keys
+
+Press `⌘F` (`Ctrl+Shift+F` off macOS) to navigate the session line. Press the letter shown on a
+session group to switch to it. Navigation stays active. Each visible group takes the first unused
+letter in its label, in display order. Rows get `1`–`9`, then the remaining letters. Press a row's
+key to open its menu. `Escape` backs out of the menu first; outside a menu it releases the line.
+
 ## merge
 
 Provides `passe merge '<command>' --message <file.md>`, the merge ask card, and the `merge` agent
