@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { machineProvider } from "./machine-provider.ts";
+
+const [flag, command] = process.argv.slice(2);
+if (flag !== "-c" || command === undefined || process.argv.length !== 4) {
+  console.error("usage: fence-shell -c <command>");
+  process.exit(2);
+}
+
+const at = machineProvider.onMachine(process.cwd());
+const words = at
+  ? machineProvider.runWords(at.machine, ["python3", "-c", readFileSync(new URL("./run-fence.py", import.meta.url), "utf8"), command], { cwd: at.inside })
+  : [process.env.SHELL || "/bin/sh", "-c", command];
+const child = spawn(words[0], words.slice(1), {
+  detached: Boolean(at),
+  stdio: [at ? "pipe" : "ignore", "inherit", "inherit"],
+});
+child.once("error", error => { console.error(`could not start the fence shell: ${error.message}`); process.exitCode = 1; });
+child.once("close", code => { process.exitCode = code ?? 1; });
