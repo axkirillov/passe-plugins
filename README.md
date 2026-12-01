@@ -16,6 +16,19 @@ passe plugin install ~/development/repos/axkirillov/passe-plugins
 
 Update installed plugins later with `passe plugin update`.
 
+## error-ledger
+
+Tracks failures handed to an `errorAction` plugin in `~/.task/error-ledger.json` and shows one quiet
+`↻` *being handled in …* card per session under Activity.
+
+- Suppresses repeat occurrences of the same error id while it is in the ledger and counts them on
+  the card as *came back N×*.
+- Offers **go to it** for the handling session and a **dismiss** button that removes the entry from
+  `~/.task/error-ledger.json` and removes the card from Activity so it stays gone across restarts
+  and future occurrences show up as fresh failures.
+- Automatically settles the entry and removes the card when the handling session finishes via Done.
+- Restores open ledger entries when Activity loads.
+
 ## fixer
 
 Offers **fix** (key `f`) on failures under Activity and on the red line in passe's cards. Pressing it
