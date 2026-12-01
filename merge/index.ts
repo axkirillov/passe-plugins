@@ -1,0 +1,400 @@
+import { execFile } from "node:child_process";
+import { accessSync, constants, readFileSync } from "node:fs";
+import { delimiter, join, resolve } from "node:path";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
+
+export type PluginAskOptions = { kind: string; message: string; data?: unknown; declinedText?: string };
+export type PluginCliApi = { taskHome: string; ask(options: PluginAskOptions): Promise<number> };
+export type AskCardButton = { id: string; label: string; key?: string; tone?: "primary" | "default"; disabled?: boolean };
+export type AskCardFace = { heading: string; subtitle?: string; buttons: AskCardButton[]; trouble?: string };
+export type AskCardResult = { ok: true } | { ok: false; why: string };
+export type AskCardRunResult = { ok: true; note: string } | { ok: false; why: string };
+export type AskCardRelayResult = { edited: true; diff: string } | { edited: false } | { error: string };
+export type AskCardActivity = { title: string; detail: string; doneTitle: string };
+export type AskCardSession = { sessionId: string; cwd: string; worktree: string; named?: string };
+export type AskCardContext = {
+  sessionId: string;
+  file: string;
+  data: unknown;
+  taskHome: string;
+  session(): Promise<AskCardSession | undefined>;
+  update(face?: AskCardFace): void;
+  decline(): Promise<AskCardResult>;
+  complete(run: () => Promise<AskCardRunResult>, activity: AskCardActivity): Promise<AskCardResult>;
+  openUrl(url: string): void;
+  openRelay(options: { content: string; name?: string; cwd?: string }): Promise<AskCardRelayResult>;
+  replyAndClose(text: string): Promise<AskCardResult>;
+};
+export type AskCardInstance = {
+  face(): AskCardFace;
+  press(buttonId: string): Promise<AskCardResult> | AskCardResult;
+  dispose?(): void;
+};
+
+export type MergePr = { number: number; url: string; title: string; headRefOid: string; state: string; isDraft: boolean };
+export type Guarded = { ok: true; prs: MergePr[] } | { ok: false; why: string };
+export type MergeReading = "reading" | "merging" | Guarded;
+export type RunGh = (args: string[], cwd: string) => Promise<string>;
+export type RunShell = (command: string, cwd: string) => Promise<{ code: number; output: string }>;
+export type PrDiff = { label: string; url?: string; patch: string };
+
+export const mergeUsage = "usage: passe merge '<command>' --message <file.md> — the command that merges the pull request, quoted, and a markdown file that says what it changes and why it is ready to merge.";
+
+const prLink = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
+const mergingWorktrees = new Set<string>();
+
+function executable(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function ghBinary(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const named = env.PASSE_GH || env.GH;
+  if (named) return executable(named) ? named : undefined;
+  const fromPath = (env.PATH ?? "")
+    .split(delimiter)
+    .filter(Boolean)
+    .map((dir) => join(dir, "gh"));
+  const candidates = [...fromPath, "/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"];
+  return candidates.find(executable);
+}
+
+const defaultRunGh: RunGh = async (args, cwd) => {
+  const gh = ghBinary();
+  if (!gh) throw new Error("GitHub CLI (gh) is not installed.");
+  const { stdout } = await exec(gh, args, { cwd, encoding: "utf8", timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
+  return stdout;
+};
+
+const defaultRunShell: RunShell = (command, cwd) => new Promise((done) => {
+  const child = execFile("/bin/sh", ["-c", command], { cwd, encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+    const output = `${stdout}${stderr}`.trim();
+    done({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, output: output || (error ? error.message : "") });
+  });
+  child.stdin?.end();
+});
+
+export function prLinks(text: string): string[] {
+  return [...new Set(text.match(prLink) ?? [])];
+}
+
+export function commandOf(data: unknown): string | undefined {
+  if (typeof data === "string") return data.trim() || undefined;
+  if (data && typeof data === "object" && typeof (data as Record<string, unknown>).command === "string") {
+    return ((data as Record<string, unknown>).command as string).trim() || undefined;
+  }
+  return undefined;
+}
+
+export function parseMergeArgs(args: string[]): { command: string; messageFile: string } {
+  const rest: string[] = [];
+  let messageFile: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i]!;
+    if (token === "--message" || token.startsWith("--message=")) {
+      const value = token === "--message" ? args[++i] : token.slice("--message=".length);
+      if (!value || messageFile !== undefined) throw new Error(mergeUsage);
+      messageFile = value;
+    } else {
+      rest.push(token);
+    }
+  }
+  if (messageFile === undefined || rest.length !== 1 || !rest[0]!.trim()) throw new Error(mergeUsage);
+  return { command: rest[0]!.trim(), messageFile };
+}
+
+export async function readMergePr(cwd: string, run: RunGh = defaultRunGh, target?: string): Promise<MergePr> {
+  const pr = JSON.parse(await run(["pr", "view", ...(target ? [target] : []), "--json", "number,url,title,headRefOid,state,isDraft"], cwd));
+  if (
+    !Number.isInteger(pr.number) ||
+    typeof pr.url !== "string" ||
+    !pr.url.startsWith("https://") ||
+    typeof pr.title !== "string" ||
+    !/^[a-f0-9]{40,64}$/.test(pr.headRefOid) ||
+    typeof pr.state !== "string" ||
+    typeof pr.isDraft !== "boolean"
+  ) {
+    throw new Error("GitHub returned an invalid pull request.");
+  }
+  return pr;
+}
+
+const prNames = (prs: MergePr[]) => prs.map((pr) => `#${pr.number}`).join(", ");
+
+export async function guardPrs(cwd: string, command: string, run: RunGh = defaultRunGh): Promise<Guarded> {
+  const links = prLinks(command);
+  const prs = await Promise.all((links.length ? links : [undefined]).map((target) => readMergePr(cwd, run, target)));
+  const closed = prs.filter((pr) => pr.state !== "OPEN" || pr.isDraft);
+  if (closed.length) return { ok: false, why: `${prNames(closed)} ${closed.length === 1 ? "is" : "are"} not open and ready to merge.` };
+  return { ok: true, prs };
+}
+
+export async function runMerge(
+  cwd: string,
+  command: string,
+  guarded: MergePr[],
+  run: RunGh = defaultRunGh,
+  shell: RunShell = defaultRunShell,
+): Promise<AskCardRunResult> {
+  const now = await Promise.all(guarded.map((pr) => readMergePr(cwd, run, pr.url)));
+  const moved = now.filter((pr, i) => pr.headRefOid !== guarded[i]!.headRefOid);
+  if (moved.length) return { ok: false, why: `${prNames(moved)} got new commits after the merge card opened, so the command did not run. Review them and ask again.` };
+  const ran = await shell(command, cwd);
+  if (ran.code !== 0) return { ok: false, why: `The merge command exited ${ran.code}: ${ran.output}` };
+  const after = await Promise.all(guarded.map((pr) => readMergePr(cwd, run, pr.url)));
+  const open = after.filter((pr) => pr.state !== "MERGED");
+  if (open.length) return { ok: false, why: `The merge command finished, but GitHub has not merged ${prNames(open)} yet. It may be queued.${ran.output ? `\n${ran.output}` : ""}` };
+  return { ok: true, note: `${prNames(after)} merged.${ran.output ? `\n${ran.output}` : ""}` };
+}
+
+export function mergePrUrls(reading: MergeReading, command?: string): string[] {
+  if (typeof reading === "object" && reading.ok) return reading.prs.map((pr) => pr.url);
+  return command ? prLinks(command) : [];
+}
+
+export function fenceFor(text: string): string {
+  let longest = 2;
+  for (const match of text.matchAll(/`+/g)) {
+    if (match[0].length > longest) longest = match[0].length;
+  }
+  return "`".repeat(longest + 1);
+}
+
+export function formatDiffDocument(diffs: readonly PrDiff[]): string {
+  return diffs.map((entry) => {
+    const header = entry.url ? `# ${entry.label}\n\n${entry.url}` : `# ${entry.label}`;
+    if (!entry.patch.trim()) return `${header}\n\n_No diff returned._\n`;
+    const fence = fenceFor(entry.patch);
+    const body = entry.patch.endsWith("\n") ? entry.patch : `${entry.patch}\n`;
+    return `${header}\n\n${fence}diff\n${body}${fence}\n`;
+  }).join("\n");
+}
+
+export async function readPrDiffs(
+  cwd: string,
+  command: string | undefined,
+  reading: MergeReading,
+  run: RunGh = defaultRunGh,
+): Promise<PrDiff[]> {
+  if (typeof reading === "object" && reading.ok && reading.prs.length) {
+    return Promise.all(reading.prs.map(async (pr) => ({
+      label: `PR #${pr.number}: ${pr.title}`,
+      url: pr.url,
+      patch: await run(["pr", "diff", pr.url], cwd),
+    })));
+  }
+  const links = command ? prLinks(command) : [];
+  if (links.length) {
+    return Promise.all(links.map(async (url) => {
+      const number = url.split("/").pop();
+      return {
+        label: number ? `PR #${number}` : "PR diff",
+        url,
+        patch: await run(["pr", "diff", url], cwd),
+      };
+    }));
+  }
+  return [{
+    label: "PR diff",
+    patch: await run(["pr", "diff"], cwd),
+  }];
+}
+
+export function mergeFace(
+  reading: MergeReading,
+  command?: string,
+  options: { diffing?: boolean; trouble?: string } = {},
+): AskCardFace {
+  const urls = mergePrUrls(reading, command);
+  const diffing = !!options.diffing;
+  const heading = reading === "merging"
+    ? "Merging…"
+    : typeof reading === "object" && reading.ok
+      ? reading.prs.length === 1
+        ? `Merge PR #${reading.prs[0]!.number}? ${reading.prs[0]!.title}`
+        : `Merge ${reading.prs.length} PRs? ${prNames(reading.prs)}`
+      : "Merge PR?";
+  const trouble = options.trouble ?? (typeof reading === "object" && !reading.ok ? reading.why : undefined);
+  const buttons: AskCardButton[] = [
+    {
+      id: "merge",
+      label: reading === "merging" ? "Merging…" : "Merge",
+      key: "m",
+      tone: "primary",
+      disabled: typeof reading === "string" || !reading.ok || diffing,
+    },
+    {
+      id: "not-yet",
+      label: "Not yet",
+      disabled: reading === "merging",
+    },
+    {
+      id: "diff",
+      label: diffing ? "Diff…" : "Diff",
+      key: "d",
+      disabled: reading === "merging" || diffing,
+    },
+    {
+      id: "open",
+      label: urls.length > 1 ? "Open PRs" : "Open PR",
+      key: "o",
+      disabled: urls.length === 0,
+    },
+  ];
+  return {
+    heading,
+    ...(command && { subtitle: command }),
+    buttons,
+    ...(trouble && { trouble }),
+  };
+}
+
+export function openMergeCard(
+  ctx: AskCardContext,
+  deps: { runGh?: RunGh; runShell?: RunShell; merging?: Set<string> } = {},
+): AskCardInstance {
+  const runGh = deps.runGh ?? defaultRunGh;
+  const runShell = deps.runShell ?? defaultRunShell;
+  const activeMerges = deps.merging ?? mergingWorktrees;
+  const command = commandOf(ctx.data);
+  let reading: MergeReading = command ? "reading" : { ok: false, why: "No merge command was provided." };
+  let diffing = false;
+  let trouble: string | undefined;
+  let disposed = false;
+
+  const refresh = () => {
+    if (!disposed) ctx.update();
+  };
+
+  if (command) {
+    void (async () => {
+      const session = await ctx.session();
+      let next: MergeReading;
+      try {
+        next = session ? await guardPrs(session.cwd, command, runGh) : { ok: false, why: "That session is gone." };
+      } catch (e) {
+        next = { ok: false, why: `The PR could not be read: ${e instanceof Error ? e.message : String(e)}` };
+      }
+      if (disposed || reading === "merging") return;
+      reading = next;
+      refresh();
+    })();
+  }
+
+  return {
+    face: () => mergeFace(reading, command, { diffing, trouble }),
+    dispose() {
+      disposed = true;
+    },
+    async press(buttonId: string): Promise<AskCardResult> {
+      if (reading === "merging") return { ok: false, why: "The merge command is still running." };
+      if (buttonId === "not-yet") return ctx.decline();
+      if (buttonId === "open") {
+        const urls = mergePrUrls(reading, command);
+        if (!urls.length) return { ok: false, why: "Passe has not read the PR yet." };
+        for (const url of urls) ctx.openUrl(url);
+        return { ok: true };
+      }
+      if (buttonId === "diff") {
+        if (diffing) return { ok: true };
+        const session = await ctx.session();
+        if (!session) return { ok: false, why: "That session is gone." };
+        diffing = true;
+        trouble = undefined;
+        refresh();
+        try {
+          const diffs = await readPrDiffs(session.cwd, command, reading, runGh);
+          const content = formatDiffDocument(diffs);
+          const name = typeof reading === "object" && reading.ok && reading.prs.length === 1
+            ? `pr-${reading.prs[0]!.number}-diff.md`
+            : "pr-diff.md";
+          const result = await ctx.openRelay({ content, name, cwd: session.cwd });
+          if ("error" in result) {
+            trouble = result.error;
+            return { ok: false, why: result.error };
+          }
+          if (result.edited) {
+            const replied = await ctx.replyAndClose(result.diff);
+            if (!replied.ok) trouble = replied.why;
+            return replied;
+          }
+          return { ok: true };
+        } catch (e) {
+          const why = `The PR diff could not be read: ${e instanceof Error ? e.message : String(e)}`;
+          trouble = why;
+          return { ok: false, why };
+        } finally {
+          diffing = false;
+          refresh();
+        }
+      }
+      if (buttonId === "merge") {
+        if (!command || typeof reading === "string" || !reading.ok) {
+          return { ok: false, why: (typeof reading === "object" && !reading.ok ? reading.why : undefined) || "There is no PR to merge." };
+        }
+        const session = await ctx.session();
+        if (!session) {
+          reading = { ok: false, why: "That session is gone." };
+          refresh();
+          return { ok: false, why: "That session is gone." };
+        }
+        if (activeMerges.has(session.cwd)) {
+          const why = "A merge is already in progress for this worktree.";
+          trouble = why;
+          refresh();
+          return { ok: false, why };
+        }
+        const prs = reading.prs;
+        activeMerges.add(session.cwd);
+        reading = "merging";
+        trouble = undefined;
+        refresh();
+        const completed = await ctx.complete(
+          async () => {
+            try {
+              return await runMerge(session.cwd, command, prs, runGh, runShell);
+            } catch (e) {
+              return { ok: false, why: `Merge did not complete; check GitHub before retrying: ${e instanceof Error ? e.message : String(e)}` };
+            } finally {
+              activeMerges.delete(session.cwd);
+            }
+          },
+          { title: "Merging", detail: command, doneTitle: "Merged" },
+        );
+        if (!completed.ok) {
+          trouble = completed.why;
+          refresh();
+        }
+        return completed;
+      }
+      return { ok: false, why: `unknown merge card button "${buttonId}".` };
+    },
+  };
+}
+
+export const cli = {
+  name: "merge",
+  summary: "ask the user to merge a pull request from a merge card",
+  async run(args: string[], passe: PluginCliApi): Promise<number> {
+    const { command, messageFile } = parseMergeArgs(args);
+    const message = readFileSync(resolve(messageFile), "utf8");
+    if (!message.trim()) throw new Error(`${messageFile} is empty; say what the PR changes and why it is ready to merge.`);
+    return passe.ask({
+      kind: "merge",
+      message,
+      data: { command },
+      declinedText: "not yet",
+    });
+  },
+};
+
+export const askCard = {
+  kind: "merge",
+  open: (ctx: AskCardContext) => openMergeCard(ctx),
+};

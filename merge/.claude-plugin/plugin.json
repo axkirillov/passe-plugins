@@ -1,0 +1,5 @@
+{
+  "name": "merge",
+  "version": "0.1.0",
+  "description": "Ask the user to merge a pull request from a passe merge card."
+}

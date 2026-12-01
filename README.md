@@ -1,15 +1,20 @@
 # passe-plugins
 
-Plugins for [passe](https://github.com/axkirillov/passe). passe loads every folder in
-`~/.task/plugins/` that has an `index.ts`. Link a plugin from this repository into place:
+Plugins for [passe](https://github.com/axkirillov/passe). Install plugins from this repository with
+`passe plugin install`:
 
 ```sh
-mkdir -p ~/.task/plugins
-ln -s ~/development/repos/axkirillov/passe-plugins/fixer ~/.task/plugins/fixer
+passe plugin install axkirillov/passe-plugins
 ```
 
-The `"type": "module"` in this repository's `package.json` is what lets passe import the
-TypeScript directly, so link the folder, not a copy of it.
+Or install one plugin by name, or from a local checkout:
+
+```sh
+passe plugin install axkirillov/passe-plugins merge
+passe plugin install ~/development/repos/axkirillov/passe-plugins
+```
+
+Update installed plugins later with `passe plugin update`.
 
 ## fixer
 
@@ -26,3 +31,19 @@ starts one session with the failures in its task.
   and add an inbox item about keeping the error from happening again.
 
 The worktree is named `fix-<title>-<MMDD-HHMMSS>`, or `fix-N-failures-<MMDD-HHMMSS>` for several.
+
+## merge
+
+Provides `passe merge '<command>' --message <file.md>`, the merge ask card, and the `merge` agent
+skill.
+
+- Reads every PR the command links (or the branch's PR if none is linked) and records each head
+  commit before enabling **Merge** (`⌘M`).
+- **Merge** (`⌘M`) closes the card, verifies no new commits arrived, runs the merge command in the
+  session's worktree under Activity, verifies GitHub merged every PR, and returns the result to the
+  waiting `passe merge` call.
+- **Not yet** sends the card document back with any inline edits, or `the user replied with "not yet"`.
+- **Diff** (`⌘D`) runs `gh pr diff` and opens the patch in an editable relay document. Editing and
+  accepting the diff closes the merge card and sends the diff edits back to `passe merge`; accepting
+  without edits or closing returns to the merge card.
+- **Open PR** (`⌘O`) opens each PR in the browser.
