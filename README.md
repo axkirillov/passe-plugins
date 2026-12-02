@@ -29,6 +29,12 @@ Tracks failures handed to an `errorAction` plugin in `~/.task/error-ledger.json`
 - Automatically settles the entry and removes the card when the handling session finishes via Done.
 - Restores open ledger entries when Activity loads.
 
+## usage
+
+Install with `passe plugin install axkirillov/passe-plugins usage` to show the Limits pane and enable `passe --usage`. Requires a Passe build with the `usage` hook. Claude reads subscription limits using the macOS keychain; Codex asks pi for its OAuth bearer and reads its subscription windows. Gemini totals direct Google costs from local pi transcripts; it makes no network call. The plugin does not pause or signal sessions.
+
+Claude and Codex poll independently, usually every five minutes and every minute near a limit. Failures back off and preserve the last usable numbers. The CLI reuses each provider’s entry in `~/.relay/usage.json` for ten minutes. Credentials stay in memory and never enter the cache. Removing the plugin stops these reads and hides Limits, without changing per-task token reports.
+
 ## fixer
 
 Offers **fix** (key `f`) on failures under Activity and on the red line in passe's cards. Pressing it
