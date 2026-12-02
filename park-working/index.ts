@@ -3,7 +3,7 @@ type Row = { worktree: string; park(): Promise<Result> };
 
 export const lineButton = {
   group: "working",
-  label: "Park all working",
+  label: "Park all",
   async run(rows: readonly Row[]): Promise<Result> {
     if (!rows.length) return { ok: true, note: "No working sessions to park." };
     const results = await Promise.all(rows.map(async row => {

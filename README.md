@@ -68,7 +68,7 @@ Edit `~/.task/plugins/line-switcher/plugin.json` to change the menu. `families` 
 
 ## park-working
 
-Install with `passe plugin install axkirillov/passe-plugins park-working`. In **Working**, click **Park all working** to ask every session in that group to write its handoff and park, including triage workflows. Other groups are untouched. Activity reports how many requests were sent and names any sessions that could not be asked. Requires a Passe build with `lineButton` support.
+Install with `passe plugin install axkirillov/passe-plugins park-working`. Right-click **Working** and choose **Park all** to ask every session in that group to write its handoff and park, including triage workflows. Other groups are untouched. Activity reports how many requests were sent and names any sessions that could not be asked. Requires a Passe build with `lineButton` support.
 
 ## machines
 
