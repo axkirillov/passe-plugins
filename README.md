@@ -66,6 +66,10 @@ Adds **Switch to** to a live session’s row menu. Choose a family, a model vers
 
 Edit `~/.task/plugins/line-switcher/plugin.json` to change the menu. `families` maps each family name to an ordered list of model IDs from `~/.task/models.json`, for example `"GPT": ["astra", "sol"]`. The plugin reads it each time the menu opens. IDs absent from the catalog are skipped; models not assigned to a family stay under **Other models**. Model specs, effort levels and aliases still come from the shared model catalog. Removing the plugin removes the switcher, not the parked-session or new-task picker.
 
+## park-working
+
+Install with `passe plugin install axkirillov/passe-plugins park-working`. In **Working**, click **Park all working** to ask every session in that group to write its handoff and park, including triage workflows. Other groups are untouched. Activity reports how many requests were sent and names any sessions that could not be asked. Requires a Passe build with `lineButton` support.
+
 ## machines
 
 [Run tasks in another machine](machines/README.md), route repositories to its worktrees and optionally tell the agent which environment it is using when the task starts.
