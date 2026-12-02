@@ -1,0 +1,7 @@
+{
+  "families": {
+    "Claude": ["opus", "fable"],
+    "GPT": ["astra", "sol"],
+    "Gemini": ["neon"]
+  }
+}

@@ -52,6 +52,12 @@ session group to switch to it. Navigation stays active. Each visible group takes
 letter in its label, in display order. Rows get `1`–`9`, then the remaining letters. Press a row's
 key to open its menu. `Escape` backs out of the menu first; outside a menu it releases the line.
 
+## line-switcher
+
+Adds **Switch to** to a live session’s row menu. Choose a family, a model version and an effort, or take an alias directly. The menu is the same on Claude and pi rows. Claude models also have a **with Chrome** choice when the session has a pane.
+
+Edit `~/.task/plugins/line-switcher/plugin.json` to change the menu. `families` maps each family name to an ordered list of model IDs from `~/.task/models.json`, for example `"GPT": ["astra", "sol"]`. The plugin reads it each time the menu opens. IDs absent from the catalog are skipped; models not assigned to a family stay under **Other models**. Model specs, effort levels and aliases still come from the shared model catalog. Removing the plugin removes the switcher, not the parked-session or new-task picker.
+
 ## machines
 
 [Run tasks in another machine](machines/README.md), route repositories to its worktrees and optionally tell the agent which environment it is using when the task starts.
