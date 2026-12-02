@@ -1,3 +1,5 @@
+import { watchFile, unwatchFile } from "node:fs";
+import { providerNames, selectedProviders, settingsFile, type ProviderName } from "./config.ts";
 import { join } from "node:path";
 import { merge as mergeCodex, read as readCodex } from "./codex-usage.ts";
 import { hasGoogleModel, read as readGemini } from "./gemini-usage.ts";
@@ -17,15 +19,39 @@ function readers(ctx: Context): Required<UsageReaders> {
 
 export const usage = {
   async read(ctx: Context) {
-    const values = await latest(Date.now(), readers(ctx), join(ctx.relayHome, "usage.json"));
+    const values = await latest(Date.now(), readers(ctx), join(ctx.relayHome, "usage.json"), selectedProviders());
     return { text: plainSpend(values), hasValues: hasUsage(values) };
   },
   watch(ctx: Context, publish: Publish) {
-    return watchUsage(readers(ctx), join(ctx.relayHome, "usage.json"), publish);
+    const file = join(ctx.relayHome, "usage.json");
+    let selection: string | undefined;
+    let live: ReturnType<typeof watchUsage> | undefined;
+    function configure() {
+      let names: ProviderName[];
+      try { names = selectedProviders(); }
+      catch (error) {
+        live?.dispose();
+        live = undefined;
+        selection = undefined;
+        publish([{ name: "USAGE", rows: [], why: (error as Error).message }]);
+        return;
+      }
+      if (selection === names.join(",")) return;
+      selection = names.join(",");
+      live?.dispose();
+      publish([]);
+      live = watchUsage(readers(ctx), file, publish, names);
+    }
+    configure();
+    watchFile(settingsFile, { persistent: false, interval: 2000 }, configure);
+    return {
+      modelsChanged: () => live?.modelsChanged?.(),
+      dispose() { unwatchFile(settingsFile, configure); live?.dispose(); },
+    };
   },
 };
 
-export function watchUsage(readers: Required<UsageReaders>, file: string, publish: Publish) {
+export function watchUsage(readers: Required<UsageReaders>, file: string, publish: Publish, providers: readonly ProviderName[] = providerNames) {
   const values: Usage = {};
   const timers = new Set<NodeJS.Timeout>();
   let active = true;
@@ -57,7 +83,7 @@ export function watchUsage(readers: Required<UsageReaders>, file: string, publis
     return run;
   }
 
-  poll(async () => {
+  if (providers.includes("claude")) poll(async () => {
     const next = await readers.claude();
     if (!active) return;
     const now = Date.now();
@@ -70,7 +96,7 @@ export function watchUsage(readers: Required<UsageReaders>, file: string, publis
     update(!next.why);
   }, () => nextAsk(values.claude ?? {}, claudeMisses));
 
-  poll(async () => {
+  if (providers.includes("codex")) poll(async () => {
     const next = await readers.codex();
     if (!active) return;
     codexMisses = next?.why ? codexMisses + 1 : 0;
@@ -79,13 +105,13 @@ export function watchUsage(readers: Required<UsageReaders>, file: string, publis
     update(!next?.why);
   }, () => nextAsk(values.codex ?? {}, codexMisses));
 
-  const modelsChanged = poll(async () => {
+  const modelsChanged = providers.includes("gemini") ? poll(async () => {
     const next = await readers.gemini();
     if (!active) return;
     if (next) values.gemini = { ...next, at: Date.now() };
     else delete values.gemini;
     update(true);
-  }, () => askNearMs);
+  }, () => askNearMs) : undefined;
 
   return { modelsChanged, dispose() {
     active = false;

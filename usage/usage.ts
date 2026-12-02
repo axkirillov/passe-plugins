@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { merge as mergeCodex, primaryPct, type CodexSpend, type CodexWindow } from "./codex-usage.ts";
+import { providerNames, type ProviderName } from "./config.ts";
 import type { GeminiSpend } from "./gemini-usage.ts";
 
 export type Limit = { pct: number; resetsAt?: number };
@@ -98,12 +99,15 @@ export async function latest(
   now: number,
   readers: UsageReaders,
   file: string,
+  providers: readonly ProviderName[] = providerNames,
 ): Promise<Usage> {
+  if (!providers.length) return {};
   const standing = shared(file, now) ?? {};
+  for (const name of providerNames) if (!providers.includes(name)) delete standing[name];
   const [claudeNext, codexNext, geminiNext] = await Promise.all([
-    standing.claude ? Promise.resolve(null) : readers.claude(),
-    standing.codex ? Promise.resolve(null) : readers.codex(),
-    standing.gemini || !readers.gemini ? Promise.resolve(null) : readers.gemini(),
+    providers.includes("claude") && !standing.claude ? readers.claude() : null,
+    providers.includes("codex") && !standing.codex ? readers.codex() : null,
+    providers.includes("gemini") && !standing.gemini ? readers.gemini?.() : null,
   ]);
   const usage: Usage = { ...standing };
   if (claudeNext) usage.claude = merge(null, claudeNext, now);

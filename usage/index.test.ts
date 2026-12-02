@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
+import { providersIn } from "./config.ts";
+import { latest } from "./usage.ts";
 import { usage, watchUsage } from "./index.ts";
 import { sectionsOf } from "./sections.ts";
 
@@ -31,9 +33,30 @@ await setImmediate();
 assert.deepEqual(published.at(-1)?.map(s => s.name), ["CLAUDE", "CODEX", "GEMINI"]);
 assert.equal(JSON.parse(readFileSync(file, "utf8")).claude.session.pct, 104);
 const before = published.length;
-await watch.modelsChanged();
+await watch.modelsChanged!();
 assert.equal(published.length, before + 1);
 watch.dispose();
-await watch.modelsChanged();
+await watch.modelsChanged!();
 assert.equal(published.length, before + 1);
+const calls: string[] = [];
+const onlyCodex = {
+  claude: async () => { calls.push("claude"); return {}; },
+  codex: async () => { calls.push("codex"); return { week: { pct: 5 } }; },
+  gemini: async () => { calls.push("gemini"); return gemini; },
+};
+const names = providersIn({ providers: ["codex"] });
+assert.throws(() => providersIn({ providers: ["typo"] }), /providers/);
+assert.throws(() => providersIn({}), /providers/);
+assert.deepEqual(await latest(now, onlyCodex, file, []), {});
+assert.deepEqual(Object.keys(await latest(now, onlyCodex, file, names)), ["codex"]);
+assert.deepEqual(calls, []);
+const fresh = join(dir, "fresh.json");
+assert.deepEqual(Object.keys(await latest(now, onlyCodex, fresh, names)), ["codex"]);
+const one = watchUsage(onlyCodex, fresh, sections => published.push(sections), names);
+await setImmediate();
+assert.equal(one.modelsChanged, undefined);
+assert.deepEqual(published.at(-1)?.map(s => s.name), ["CODEX"]);
+assert.deepEqual(calls, ["codex", "codex"]);
+one.dispose();
+console.log("ok   provider selection gates cached output, fresh reads and live polling");
 console.log("ok   subscription limits and local spend refresh independently and stop together");
