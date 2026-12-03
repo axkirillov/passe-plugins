@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export type Machine = { name: string; run: string[]; files?: string; shared: string[]; env: Record<string, string>; repos: string; worktrees: string; prompt?: string };
+export type Machine = { name: string; run: string[]; files?: string; shared: string[]; env: Record<string, string>; repos: string; worktrees: string; prompt?: string; link?: string[] };
 export type Route = { pattern: string; machine: string };
 type Settings = { machines: Machine[]; route: Route[] };
 
@@ -33,18 +33,20 @@ function machineOf(name: string, value: unknown): Machine {
   const at = `machines.${name}`;
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) throw new Error(`${at}: a machine's name is letters, digits, ., _ and -.`);
   if (!record(value)) throw new Error(`${at} must be an object.`);
-  const odd = Object.keys(value).find(key => !["run", "files", "shared", "env", "repos", "worktrees", "prompt"].includes(key));
+  const odd = Object.keys(value).find(key => !["run", "files", "shared", "env", "repos", "worktrees", "prompt", "link"].includes(key));
   if (odd) throw new Error(`unknown field ${at}.${odd}.`);
   if (!Array.isArray(value.run) || !value.run.length || !value.run.every(word => typeof word === "string" && word.length)) throw new Error(`${at}.run must be the command that runs a command on the machine, as a list of words.`);
   if (value.files !== undefined && (typeof value.files !== "string" || !/^(\/|~\/)[^\0]*[^/]$/.test(value.files))) throw new Error(`${at}.files must be the folder where the machine's files show up here, starting with / or ~/.`);
   if (value.shared !== undefined && (!Array.isArray(value.shared) || !value.shared.every(path => typeof path === "string" && /^\/[^\0]*[^/]$/.test(path)))) throw new Error(`${at}.shared must list folders that have the same path on both sides, each starting with /.`);
   if (value.env !== undefined && (!record(value.env) || !Object.entries(value.env).every(([key, text]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof text === "string"))) throw new Error(`${at}.env must map variable names to text, set for every session on the machine.`);
   if (value.prompt !== undefined && (typeof value.prompt !== "string" || !value.prompt.trim())) throw new Error(`${at}.prompt must be nonempty text.`);
+  if (value.link !== undefined && (!Array.isArray(value.link) || !value.link.every(path => typeof path === "string" && path.length))) throw new Error(`${at}.link must list paths relative to the Mac repository.`);
   return {
     name, run: value.run, ...(value.files !== undefined && { files: value.files }),
     shared: (value.shared as string[] | undefined) ?? [], env: (value.env as Record<string, string> | undefined) ?? {},
     repos: folder(value.repos, `${at}.repos`, "~/development/repos"), worktrees: folder(value.worktrees, `${at}.worktrees`, "~/development/worktrees"),
     ...(value.prompt !== undefined && { prompt: value.prompt }),
+    ...(value.link !== undefined && { link: value.link as string[] }),
   };
 }
 

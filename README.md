@@ -29,6 +29,22 @@ Tracks failures handed to an `errorAction` plugin in `~/.task/error-ledger.json`
 - Automatically settles the entry and removes the card when the handling session finishes via Done.
 - Restores open ledger entries when Activity loads.
 
+## worktrees
+
+Install with `passe plugin install axkirillov/passe-plugins worktrees`. After Passe creates, restores or rebuilds a local worktree, the plugin links files and folders from the main repository into it. List them in `~/.task/plugins/worktrees/plugin.json`:
+
+```json
+{ "link": ["AGENTS.md", "CLAUDE.md", ".claude/skills/*", ".pi/skills/*", ".agents/skills/*"] }
+```
+
+- Each entry is a path relative to the main repository.
+- An entry ending in `/*` makes the folder in the worktree if needed and links each entry of the main repository's folder into it one by one, so a folder Git tracks can sit beside linked ones.
+- Each link is a symlink to the main repository's file or folder; a symlink there is followed to its target.
+- Nothing is linked where the worktree already has something, or through a symlink in the worktree.
+- Without `link`, or with an empty list, nothing is linked.
+
+Worktrees on a machine are left to the `machines` plugin, which uses the same code and its own `link` per machine. Requires a Passe build with the `worktree-hook.ts` hook.
+
 ## usage
 
 Install with `passe plugin install axkirillov/passe-plugins usage` to show the Limits pane and enable `passe --usage`. Requires a Passe build with the `usage` hook. Claude reads subscription limits using the macOS keychain; Codex asks pi for its OAuth bearer and reads its subscription windows. Gemini totals direct Google costs from local pi transcripts; it makes no network call. The plugin does not pause or signal sessions.
