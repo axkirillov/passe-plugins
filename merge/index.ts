@@ -232,6 +232,7 @@ export function mergeFace(
     {
       id: "not-yet",
       label: "Not yet",
+      key: "y",
       disabled: reading === "merging",
     },
     {

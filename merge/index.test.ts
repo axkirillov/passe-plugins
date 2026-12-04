@@ -112,7 +112,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
     reading.buttons.map((b) => [b.id, b.key, b.disabled]),
     [
       ["merge", "m", true],
-      ["not-yet", undefined, false],
+      ["not-yet", "y", false],
       ["diff", "d", false],
       ["open", "o", false],
     ],

@@ -100,7 +100,7 @@ skill.
 - **Merge** (`⌘M`) closes the card, verifies no new commits arrived, runs the merge command in the
   session's worktree under Activity, verifies GitHub merged every PR, and returns the result to the
   waiting `passe merge` call.
-- **Not yet** sends the card document back with any inline edits, or `the user replied with "not yet"`.
+- **Not yet** (`⌘Y`) sends the card document back with any inline edits, or `the user replied with "not yet"`.
 - **Diff** (`⌘D`) runs `gh pr diff` and opens the patch in an editable relay document. Editing and
   accepting the diff closes the merge card and sends the diff edits back to `passe merge`; accepting
   without edits or closing returns to the merge card.
