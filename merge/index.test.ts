@@ -108,6 +108,8 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   const reading = mergeFace("reading", `gh pr merge ${pr7.url} --squash`);
   assert.equal(reading.heading, "Merge PR?");
   assert.equal(reading.subtitle, `gh pr merge ${pr7.url} --squash`);
+  assert.equal(reading.subtitleKind, "command");
+  assert.equal(mergeFace("reading").subtitleKind, undefined);
   assert.deepEqual(
     reading.buttons.map((b) => [b.id, b.key, b.disabled]),
     [
@@ -120,6 +122,8 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
 
   const ready = mergeFace({ ok: true, prs: [pr7, pr8] }, `gh pr merge ${pr7.url} ${pr8.url}`);
   assert.equal(ready.heading, "Merge 2 PRs? #7, #8");
+  assert.equal(ready.subtitleKind, "command");
+  assert.equal(ready.subtitle, `gh pr merge ${pr7.url} ${pr8.url}`);
   assert.equal(ready.buttons.find((b) => b.id === "open")?.label, "Open PRs");
   assert.equal(ready.buttons.find((b) => b.id === "merge")?.disabled, false);
   assert.deepEqual(mergePrUrls({ ok: true, prs: [pr7, pr8] }), [pr7.url, pr8.url]);
