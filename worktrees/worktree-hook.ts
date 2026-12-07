@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { linkInto, linkListOf } from "./link.ts";
@@ -15,7 +16,22 @@ export function linkSetting(file = settingsFile): string[] {
   return linkListOf((value as { link?: unknown }).link, `${file}: link`) ?? [];
 }
 
+function excludeAgentFiles(main: string): void {
+  const info = join(main, ".git", "info");
+  const exclude = join(info, "exclude");
+  const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+  const lines = current.split(/\r?\n/);
+  const missing = ["/.pi", "/AGENTS.md"].filter(rule => !lines.includes(rule));
+  if (!missing.length) return;
+
+  const newline = current.includes("\r\n") ? "\r\n" : "\n";
+  const separator = current && !current.endsWith("\n") ? newline : "";
+  mkdirSync(info, { recursive: true });
+  appendFileSync(exclude, separator + missing.join(newline) + newline);
+}
+
 export function worktreeReady(event: WorktreeReady, file = settingsFile): void {
+  excludeAgentFiles(event.main);
   if (event.machine) return;
   const link = linkSetting(file);
   if (link.length) linkInto(event.main, event.worktree, link);

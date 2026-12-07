@@ -43,7 +43,9 @@ Install with `passe plugin install axkirillov/passe-plugins worktrees`. After Pa
 - Nothing is linked where the worktree already has something, or through a symlink in the worktree.
 - Without `link`, or with an empty list, nothing is linked.
 
-Worktrees on a machine are left to the `machines` plugin, which uses the same code and its own `link` per machine. Requires a Passe build with the `worktree-hook.ts` hook.
+On both local and machine worktrees, the plugin also adds `/.pi` and `/AGENTS.md` to the clone’s `.git/info/exclude`, even when `link` is empty. Git shares these rules with the main checkout and its other worktrees. Ordinary `git status` and `git add` skip those untracked paths. Tracked files and nested paths such as `docs/AGENTS.md` are unaffected. As with other `info/exclude` rules, a repository’s `.gitignore` can override them, and `git add -f` can still stage ignored files.
+
+Linking on a machine is left to the `machines` plugin, which uses the same linking code and its own `link` per machine. Requires a Passe build with the `worktree-hook.ts` hook.
 
 ## usage
 
