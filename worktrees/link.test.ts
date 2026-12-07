@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { linkInto, linkListOf } from "./link.ts";
-import { linkSetting, worktreeReady } from "./worktree-hook.ts";
+import { worktreeReady, worktreeSettings } from "./worktree-hook.ts";
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), "worktrees-link-")));
 try {
@@ -43,7 +43,7 @@ try {
 
   const settings = join(home, "plugin.json");
   writeFileSync(settings, "{}");
-  assert.deepEqual(linkSetting(settings), [], "without link, nothing is linked");
+  assert.deepEqual(worktreeSettings(settings), { link: [], exclude: [] });
   const hooked = join(home, "hooked");
   mkdirSync(hooked);
   worktreeReady({ worktree: hooked, main, how: "created" }, settings);
@@ -53,7 +53,7 @@ try {
   worktreeReady({ worktree: hooked, main, how: "restored" }, settings);
   assert.equal(readlinkSync(join(hooked, "CLAUDE.md")), join(main, "CLAUDE.md"));
   writeFileSync(settings, JSON.stringify({ links: [] }));
-  assert.throws(() => linkSetting(settings), /unknown field links/);
+  assert.throws(() => worktreeSettings(settings), /unknown field links/);
 } finally {
   rmSync(home, { recursive: true, force: true });
 }

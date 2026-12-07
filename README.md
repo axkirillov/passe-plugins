@@ -34,7 +34,10 @@ Tracks failures handed to an `errorAction` plugin in `~/.task/error-ledger.json`
 Install with `passe plugin install axkirillov/passe-plugins worktrees`. After Passe creates, restores or rebuilds a local worktree, the plugin links files and folders from the main repository into it. List them in `~/.task/plugins/worktrees/plugin.json`:
 
 ```json
-{ "link": ["AGENTS.md", "CLAUDE.md", ".claude/skills/*", ".pi/skills/*", ".agents/skills/*"] }
+{
+  "link": ["AGENTS.md", "CLAUDE.md", ".claude/skills/*", ".pi/skills/*", ".agents/skills/*"],
+  "exclude": ["/.pi"]
+}
 ```
 
 - Each entry is a path relative to the main repository.
@@ -43,7 +46,9 @@ Install with `passe plugin install axkirillov/passe-plugins worktrees`. After Pa
 - Nothing is linked where the worktree already has something, or through a symlink in the worktree.
 - Without `link`, or with an empty list, nothing is linked.
 
-On both local and machine worktrees, the plugin also adds `/.pi` and `/AGENTS.md` to the clone’s `.git/info/exclude`, even when `link` is empty. Git shares these rules with the main checkout and its other worktrees. Ordinary `git status` and `git add` skip those untracked paths. Tracked files and nested paths such as `docs/AGENTS.md` are unaffected. As with other `info/exclude` rules, a repository’s `.gitignore` can override them, and `git add -f` can still stage ignored files.
+`exclude` is a separate list of Git ignore patterns for both local and machine clones. The shipped setting, `["/.pi"]`, ignores the root `.pi` path in ordinary `git status` and `git add`. Linking `AGENTS.md` does not ignore it. Updates preserve your existing `plugin.json`; add `exclude` there to opt in on an older installation.
+
+When Passe creates, restores or rebuilds a worktree, the plugin updates its marked section of the clone’s `.git/info/exclude`. The main checkout and all linked worktrees share these rules. To clear that section on the next such event, use `"exclude": []` or omit the setting. Unmarked rules, including any from older versions, are left alone. Tracked files are unaffected.
 
 Linking on a machine is left to the `machines` plugin, which uses the same linking code and its own `link` per machine. Requires a Passe build with the `worktree-hook.ts` hook.
 
