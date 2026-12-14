@@ -18,7 +18,7 @@ Update installed plugins later with `passe plugin update`.
 
 ## provider
 
-Install with `passe plugin install axkirillov/passe-plugins provider` on a Passe build with the `sessionProvider` hook. Requires Node 24 or newer and a signed-in Codex CLI with the app-server protocol (CI targets 0.164.0). Run `node ~/.task/plugins/provider/review.ts` and review the Passe PreToolUse hook in Codex before starting a working session. The driver checks hook trust and the sandbox before sending a prompt. Removing the plugin stops routing new sessions but prevents resuming existing Codex threads until it is reinstalled.
+Install with `passe plugin install axkirillov/passe-plugins provider` on a Passe build with the `sessionProvider` hook. Requires Node 24 or newer and a signed-in Codex CLI with its code-mode host (GPT-6.3 Astra requires 0.177.0 or later; CI targets 0.177.4). Run `node ~/.task/plugins/provider/review.ts` and review the Passe PreToolUse hook in Codex before starting a working session. The driver checks hook trust and the sandbox before sending a prompt. Removing the plugin stops routing new sessions but prevents resuming existing Codex threads until it is reinstalled.
 
 New `openai/` and `openai-codex/` models use the native Codex app server. Claude Code and other pi models keep their existing launchers. Set `openai` to `pi` to change the default, or override full specs individually in `~/.task/plugins/provider/plugin.json`. For example:
 

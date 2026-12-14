@@ -22,7 +22,7 @@ export function syncTools(action: "install" | "check", run: Run, flake?: string)
     if (!after?.active || after.originalUrl !== source || !after.storePaths?.includes(expected)) throw new Error("Nix did not activate the requested vm tools.");
   }
   run(["bash", "-c", `set -eu
-for name in node codex bwrap claude; do
+for name in node codex codex-code-mode-host bwrap claude; do
   bin=$(command -v "$name") || { echo "Missing $name" >&2; exit 1; }
   [[ "$bin" -ef "$1/bin/$name" ]] || { echo "$name is shadowed on PATH" >&2; exit 1; }
 done
@@ -31,7 +31,9 @@ for name in pi passe relay passe-session-host git python3; do
 done
 node -e 'if (Number(process.versions.node.split(".")[0]) < 24) process.exit(1)'
 node --version
-codex --version
+version=$(codex --version)
+echo "$version"
+node -e 'const match = process.argv[1].match(/(\\d+)\\.(\\d+)\\.(\\d+)/); if (!match || (+match[1] === 0 && +match[2] < 177)) { console.error("GPT-6.3 Astra requires Codex 0.177.0 or newer."); process.exit(1); }' "$version"
 bwrap --version`, "passe-vm", expected], true);
   return expected;
 }
