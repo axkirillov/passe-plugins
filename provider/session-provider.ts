@@ -1,0 +1,29 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export function settings(file = new URL("./plugin.json", import.meta.url)) {
+  const data = JSON.parse(readFileSync(file, "utf8"));
+  const keys = ["openai", "models", "instructions", "skills", "checks"];
+  if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).some(k => !keys.includes(k))) throw new Error("Invalid provider/plugin.json keys.");
+  const { openai = "codex", models = {} } = data;
+  if (!models || typeof models !== "object" || Array.isArray(models) || Object.keys(models).some(key => !openAI(key)) ||
+    [openai, ...Object.values(models)].some(value => value !== "codex" && value !== "pi")) {
+    throw new Error("Use codex or pi for openai and for each full OpenAI spec in models.");
+  }
+  function paths(key: string) {
+    const values = data[key] ?? [];
+    if (!Array.isArray(values) || values.some(path => typeof path !== "string" || !/^(?:~?\/)\S/.test(path))) throw new Error(`provider: ${key} needs absolute paths.`);
+    return values.map(path => path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+  }
+  return { openai, models, skills: paths("skills"), instructions: paths("instructions"), checks: paths("checks") };
+}
+
+function openAI(spec: string) {
+  return /^(?:openai|openai-codex)\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(spec);
+}
+
+export function sessionProvider(request: { model?: string; resume: boolean }, config = settings()) {
+  if (!request.resume && (!request.model || !openAI(request.model) || (config.models[request.model] ?? config.openai) === "pi")) return;
+  return { driver: "codex", instructions: config.instructions, skills: config.skills, checks: config.checks };
+}

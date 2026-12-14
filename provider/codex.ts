@@ -1,0 +1,77 @@
+import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import type { Launch } from "./history.ts";
+import { checkPaths, hookConfig, requireHook } from "./policy.ts";
+import type { Server } from "./server.ts";
+import { tools } from "./tools.ts";
+
+export function serverArgs(role: Launch["role"]) {
+  const args = ["app-server", "--stdio", "--disable", "apps", "--disable", "plugins", "--disable", "multi_agent", "--disable", "multi_agent_v2"];
+  if (role === "session") return [...args, "--enable", "hooks", "-c", hookConfig];
+  return [...args, "--disable", "shell_tool", "--disable", "unified_exec", "-c", 'web_search="disabled"'];
+}
+
+export function writableRoots(o: Launch) {
+  if (o.role !== "session") return [];
+  const roots = [realpathSync(process.cwd())];
+  const record = process.env.PASSE_SESSION_DIR;
+  if (record) {
+    const { task } = JSON.parse(readFileSync(join(record, "record.json"), "utf8"));
+    if (task) {
+      if (!/^[\w][\w.-]*$/.test(task)) throw new Error("Invalid Passe task id.");
+      const base = realpathSync(join(o.taskHome, "tasks"));
+      const dir = join(base, task);
+      if (realpathSync(dir) !== dir) throw new Error("Unexpected Passe task path.");
+      for (const name of ["log", "artifacts"]) {
+        const path = join(dir, name);
+        mkdirSync(path, { recursive: true, mode: 0o700 });
+        if (realpathSync(path) !== path) throw new Error("Unexpected Passe task directory.");
+        roots.push(path);
+      }
+    }
+  }
+  return roots;
+}
+
+function instructions(o: Launch) {
+  if (o.role === "editor") return "Only return the requested configuration. Do not call tools.";
+  if (o.role === "expo") return "You are the Passe task router. Use passe_route with an argument list, never a shell. Route the task exactly as directed. Do not work on it.";
+  return [
+    ...o.selection.instructions.map(path => readFileSync(path, "utf8")),
+    "This is a Passe session running native Codex. The terminal is not read. All communication with the user must go through passe_relay, including results, questions and blocked actions. Write a Markdown document in the task artifacts or working directory, then call passe_relay alone with its path. It waits and returns the user's edits as a diff. Do not act while waiting. An unchanged document does not approve any denied action. Restate questions verbatim before answering. Use runnable shell fences for commands the user should run.",
+    "Use passe_action, not shell, for passe handoff, phase done, park, archive and task done (--message file.md). Use passe_background for long read-only commands needing automatic completion notices. If your sandbox blocks an operation, never weaken it. Find a safe alternative or explain the blocker via Relay. Do not start a second agent.",
+  ].join("\n\n");
+}
+
+export async function connect(server: Server, o: Launch, session: { slug: string; previous?: string }, roots: string[]) {
+  const cwd = process.cwd();
+  const work = o.role === "session";
+  await server.initialize();
+  if (work) {
+    checkPaths(o.selection.checks);
+    requireHook((await server.call("hooks/list", { cwds: [cwd] })).data, cwd);
+    const extraRoots = [join(o.agentDir, "skills"), ...(o.relay ? [join(o.relay, "skills")] : []),
+      ...(process.env.PASSE_PLUGIN_SKILLS ?? "").split(delimiter).filter(Boolean), ...o.selection.skills];
+    await server.call("skills/extraRoots/set", { extraRoots: [...new Set(extraRoots.filter(path => existsSync(path)))] });
+  }
+  const { config } = await server.call("config/read", { cwd, includeLayers: false });
+  const servers = Object.keys(config.mcp_servers ?? {});
+  if (servers.some(key => !/^[\w-]+$/.test(key))) throw new Error("Cannot isolate a configured MCP server.");
+  const params = {
+    cwd, model: session.slug, modelProvider: "openai", approvalPolicy: "never", sandbox: work ? "workspace-write" : "read-only",
+    developerInstructions: instructions(o),
+    config: {
+      ...Object.fromEntries(servers.map(name => [`mcp_servers.${name}.enabled`, false])),
+      "sandbox_workspace_write.network_access": false,
+      "sandbox_workspace_write.writable_roots": roots.slice(1),
+    },
+  };
+  const started = session.previous
+    ? await server.call("thread/resume", { ...params, threadId: session.previous, excludeTurns: true })
+    : await server.call("thread/start", { ...params, allowProviderModelFallback: false, ephemeral: o.role === "editor", dynamicTools: tools(o.role) });
+  if (!started.thread?.id || started.model !== session.slug || started.modelProvider !== "openai" || started.approvalPolicy !== "never" ||
+    started.sandbox?.type !== (work ? "workspaceWrite" : "readOnly") || started.sandbox.networkAccess !== false) {
+    throw new Error("Codex did not select the requested model and sandbox. No turn was started.");
+  }
+  return started.thread.id as string;
+}

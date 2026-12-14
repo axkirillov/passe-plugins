@@ -16,6 +16,26 @@ passe plugin install ~/development/repos/axkirillov/passe-plugins
 
 Update installed plugins later with `passe plugin update`.
 
+## provider
+
+Install with `passe plugin install axkirillov/passe-plugins provider` on a Passe build with the `sessionProvider` hook. Requires Node 24 or newer and a signed-in Codex CLI with the app-server protocol (CI targets 0.164.0). Run `node ~/.task/plugins/provider/review.ts` and review the Passe PreToolUse hook in Codex before starting a working session. The driver checks hook trust and the sandbox before sending a prompt. Removing the plugin stops routing new sessions but prevents resuming existing Codex threads until it is reinstalled.
+
+New `openai/` and `openai-codex/` models use the native Codex app server. Claude Code and other pi models keep their existing launchers. Set `openai` to `pi` to change the default, or override full specs individually in `~/.task/plugins/provider/plugin.json`. For example:
+
+```json
+{
+  "openai": "codex",
+  "models": { "openai-codex/gpt-6.2-sol": "pi" },
+  "skills": [],
+  "instructions": [],
+  "checks": []
+}
+```
+
+The three lists optionally name additional skills directories, instruction files and executable Bash checks (`.mjs` runs under Node). Paths may start with `~/`. A check receives a PreToolUse JSON object on stdin. Exit successfully with no output or an explicit allow, or deny with a nonzero exit or a deny decision. These are command checks, not a sandbox. They do not cover every tool path, including input to an already running shell. No pi extensions or Auto classifier run in Codex. Codex uses workspace-write with no shell network access and declines approval requests. Set a model to pi when its tasks require pi's policies or broader access.
+
+The driver stores the thread ID and a summary transcript in Passe’s existing pi-compatible session store. Codex owns the full thread, including tool outputs. Existing conversations keep their driver. The terminal accepts pasted prompts, not Codex slash commands. `passe_relay` waits for edits, `passe_background` notifies the thread after a read-only sandboxed job, and `passe_action` handles lifecycle commands. Expo uses a read-only thread with `passe_route` for routing and no shell; the settings editor uses an ephemeral read-only thread without routing actions. The plugin and CLI must be available on the machine that runs the session.
+
 ## error-ledger
 
 Tracks failures handed to an `errorAction` plugin in `~/.task/error-ledger.json` and shows one quiet
