@@ -3,12 +3,18 @@ import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { activity } from "./activity.ts";
 import { connect, serverArgs } from "./codex.ts";
 import { history, type Launch } from "./history.ts";
 import { hookCommand, inspect, requireHook } from "./policy.ts";
 import { Server } from "./server.ts";
 import { settings, sessionProvider } from "./session-provider.ts";
 import { Actions, documentPath, routeAllowed, tools } from "./tools.ts";
+
+assert.equal(activity({ type: "dynamicToolCall", tool: "passe_relay" }), "Waiting for your Relay reply");
+assert.equal(activity({ type: "commandExecution", commandActions: [{ type: "read" }] }), "Reading a file");
+assert.equal(activity({ type: "dynamicToolCall", tool: "untrusted input" }), "Calling a tool");
+assert.equal(activity({ type: "reasoning" }), undefined);
 
 const dir = mkdtempSync(join(tmpdir(), "provider-"));
 const file = pathToFileURL(join(dir, "settings.json"));

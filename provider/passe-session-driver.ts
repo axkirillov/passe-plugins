@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { activity } from "./activity.ts";
 import { connect, serverArgs, writableRoots } from "./codex.ts";
 import { history, reporter, type Launch } from "./history.ts";
 import { Server } from "./server.ts";
@@ -14,7 +15,11 @@ async function main(o: Launch) {
   const editor = o.role === "editor";
   const queue: string[] = [];
   const actions = new Actions(o, server, roots, hold, enqueue);
-  const running = new Set<string>();
+  const running = new Map<string, number>();
+  let sequence = 0;
+  function progress(text: string) {
+    if (o.interactive && !editor) process.stdout.write(text + "\n");
+  }
   let threadId: string | undefined;
   let turnId: string | undefined;
   let busy = false;
@@ -46,6 +51,7 @@ async function main(o: Launch) {
 
   function enqueue(text: string) {
     if (!text.trim() || ended) return;
+    if (busy) progress("Message queued for the next turn.");
     queue.push(text);
     pump();
   }
@@ -56,9 +62,11 @@ async function main(o: Launch) {
     if (!text) {
       state();
       if (!o.interactive && !actions.jobs.size) finish();
+      else progress(actions.jobs.size ? "Waiting for background jobs…" : "Ready for a message.");
       return;
     }
     busy = true;
+    progress("Working…");
     last = "";
     session.message("user", [{ type: "text", text }]);
     state();
@@ -84,15 +92,21 @@ async function main(o: Launch) {
       session.message("assistant", [], { usage: { input: Math.max(0, u.inputTokens - u.cachedInputTokens), cacheRead: u.cachedInputTokens,
         cacheWrite: u.cacheWriteInputTokens ?? 0, output: u.outputTokens, reasoning: u.reasoningOutputTokens, totalTokens: u.totalTokens } });
     }
-    if (method === "item/started" && ["commandExecution", "dynamicToolCall", "fileChange", "mcpToolCall"].includes(p.item.type)) {
+    if (method === "item/started") {
+      const label = activity(p.item);
+      if (!label) return;
       const { id, type, tool } = p.item;
-      running.add(id);
+      running.set(id, ++sequence);
+      progress(`${sequence} · ${label}…`);
       session.message("assistant", [{ type: "toolCall", id, name: tool ?? type, arguments: {} }], { stopReason: "toolUse" });
       state();
     }
     if (method === "item/completed") {
       const { id, type, text, status } = p.item;
+      const number = running.get(id);
       if (running.delete(id)) {
+        const outcome = status === "failed" || p.item.success === false || (typeof p.item.exitCode === "number" && p.item.exitCode !== 0) ? "Failed" : status === "declined" ? "Declined" : "Finished";
+        progress(`${number} · ${outcome}${busy && !running.size ? " · Working…" : ""}`);
         session.message("toolResult", [{ type: "text", text: status ?? "completed" }], { toolCallId: id });
         state();
       }
