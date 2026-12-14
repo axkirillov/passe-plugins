@@ -64,7 +64,7 @@ try {
   assert.deepEqual(started, { ok: false, why: "test" });
   assert.equal(asked.length, 1);
   assert.equal(asked[0].repo, "~/development/repos/axkirillov/scratch");
-  assert.equal(asked[0].model, "wizard");
+  assert.equal(asked[0].model, "meganerd");
   assert.match(asked[0].worktree, /^fix-cleanup-failed-\d{4}-\d{6}$/);
   console.log("ok the error action hands passe one task to start");
 } finally {
