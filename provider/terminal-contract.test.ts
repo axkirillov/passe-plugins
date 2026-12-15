@@ -38,7 +38,9 @@ export async function terminalContract() {
   child.stderr.resume();
   const [code] = await once(child, "close");
   const phase = sent ? "Codex did not steer the simulated turn" : "Codex did not start the simulated turn";
-  const diagnostic = [phase, ...(screen.match(/PASSE_RPC [a-zA-Z/]+/g) ?? [])].join("\n");
+  const prompts = ["trust", "sign in", "auth", "welcome", "permissions", "update", "continue", "press enter", "failed", "error", "approval"]
+    .filter(word => screen.toLowerCase().includes(word));
+  const diagnostic = [phase, "PASSE_RPC " + prompts.join("/"), ...(screen.match(/PASSE_RPC [a-zA-Z/]+/g) ?? [])].join("\n");
   assert.equal(code, 0, diagnostic);
   assert.ok(sent && screen.includes(received), diagnostic);
 }
@@ -56,6 +58,7 @@ async function fixture() {
     terminal?.close();
     server.close();
     if (error) {
+      process.stderr.write("PASSE_RPC " + error.name + "\n");
       process.exitCode = 1;
       process.stderr.write(error.message + "\n");
     }
@@ -70,6 +73,7 @@ async function fixture() {
         sandbox: "workspace-write", approvalPolicy: "on-request", approvalsReviewer: "auto_review",
         config: { "sandbox_workspace_write.network_access": true, "sandbox_workspace_write.writable_roots": [root] },
       });
+      assert.equal(opened.cwd, process.cwd());
       assert.equal(opened.sandbox.type, "workspaceWrite");
       assert.equal(opened.sandbox.networkAccess, true);
       assert.ok(opened.sandbox.writableRoots.includes(root));

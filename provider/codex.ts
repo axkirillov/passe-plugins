@@ -87,7 +87,7 @@ export async function prepare(server: Server, o: Launch, session: Session, roots
           ephemeral: o.role === "editor", dynamicTools: tools(o.role) });
     const sandbox = started.sandbox;
     if (!started.thread?.id || (session.previous && started.thread.id !== session.previous) ||
-      started.model !== session.slug || started.modelProvider !== "openai" || started.approvalPolicy !== params.approvalPolicy ||
+      started.cwd !== cwd || started.model !== session.slug || started.modelProvider !== "openai" || started.approvalPolicy !== params.approvalPolicy ||
       (workspace && started.approvalsReviewer !== "auto_review") ||
       sandbox?.type !== (work ? "workspaceWrite" : "readOnly") || sandbox.networkAccess !== (workspace?.networkAccess ?? false) ||
       (workspace && roots.slice(1).some(root => !sandbox.writableRoots?.includes(root)))) {

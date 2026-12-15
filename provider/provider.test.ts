@@ -159,6 +159,8 @@ await assert.rejects(resume("thread/resume", { threadId: "other" }), /Unavailabl
 await resume("thread/resume", { threadId, path: "/other", excludeTurns: true, initialTurnsPage: { limit: 3 } });
 assert.equal(calls.at(-1).params.path, undefined);
 assert.equal(calls.at(-1).params.initialTurnsPage.limit, 3);
+assert.ok(!terminalArgs("unix:///x", session).includes("--cd"));
+assert.equal(started.cwd, process.cwd());
 assert.deepEqual(terminalArgs("unix:///x", next, "message").slice(-4), ["resume", threadId, "--", "message"]);
 
 if (process.env.PASSE_CODEX_CONTRACT) {

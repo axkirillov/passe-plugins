@@ -71,7 +71,7 @@ export function terminalRequests(server: Server, prepared: Prepared, session: Se
 }
 
 export function terminalArgs(address: string, session: Session, message?: string) {
-  return ["--remote", address, "--cd", process.cwd(), "--model", session.slug, "-c", "check_for_update_on_startup=false",
+  return ["--remote", address, "--model", session.slug, "-c", "check_for_update_on_startup=false",
     ...(session.previous ? ["resume", session.previous] : []), ...(message ? ["--", message] : [])];
 }
 
