@@ -101,7 +101,7 @@ export class Actions {
         const processId = randomUUID();
         this.jobs.add(processId);
         void this.server.call("command/exec", { command: ["/bin/sh", "-c", command], processId, cwd: process.cwd(),
-          sandboxPolicy: { type: "readOnly", networkAccess: false }, timeoutMs: 600_000, outputBytesCap: 32768 }, 615_000)
+          sandboxPolicy: { type: "readOnly", networkAccess: this.o.role === "session" && !!this.o.selection.reviewedWorkspace?.networkAccess }, timeoutMs: 600_000, outputBytesCap: 32768 }, 615_000)
           .then(r => `Exit ${r.exitCode}\n${r.stdout}\n${r.stderr}`, () => "Command failed or timed out.")
           .then(text => {
             this.jobs.delete(processId);

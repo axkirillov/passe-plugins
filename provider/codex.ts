@@ -30,7 +30,10 @@ export function writableRoots(o: Launch) {
       }
     }
   }
-  return roots;
+  for (const root of o.selection.reviewedWorkspace?.writableRoots ?? []) {
+    if (existsSync(root)) roots.push(realpathSync(root));
+  }
+  return [...new Set(roots)];
 }
 
 function instructions(o: Launch) {
@@ -39,14 +42,22 @@ function instructions(o: Launch) {
   return [
     ...o.selection.instructions.map(path => readFileSync(path, "utf8")),
     "This is a Passe session running native Codex. The terminal is not read. All communication with the user must go through passe_relay, including results, questions and blocked actions. Write a Markdown document in the task artifacts or working directory, then call passe_relay alone with its path. It waits and returns the user's edits as a diff. Do not act while waiting. An unchanged document does not approve any denied action. Restate questions verbatim before answering. Use runnable shell fences for commands the user should run.",
-    "Use passe_action, not shell, for passe handoff, phase done, park, archive and task done (--message file.md). Use passe_background for long read-only commands needing automatic completion notices. If your sandbox blocks an operation, never weaken it. Find a safe alternative or explain the blocker via Relay. Do not start a second agent.",
+    "Use passe_action, not shell, for passe handoff, phase done, park, archive and task done (--message file.md). Use passe_background for long read-only commands needing automatic completion notices.",
+    o.selection.reviewedWorkspace
+      ? "Use native Codex approval requests when additional access is necessary. Respect denials and report them through Relay. Never change the sandbox or bypass a denial."
+      : "If your sandbox blocks an operation, never weaken it. Find a safe alternative or explain the blocker via Relay.",
+    "Do not start a second agent.",
   ].join("\n\n");
 }
 
-export async function connect(server: Server, o: Launch, session: { slug: string; previous?: string }, roots: string[]) {
+type Session = { slug: string; effort?: string; previous?: string };
+type HistoryOptions = { excludeTurns?: boolean; initialTurnsPage?: object; historyMode?: string };
+
+export async function prepare(server: Server, o: Launch, session: Session, roots: string[]) {
   const cwd = process.cwd();
   const work = o.role === "session";
-  await server.initialize();
+  const workspace = work ? o.selection.reviewedWorkspace : undefined;
+  const initialized = await server.initialize();
   if (work) {
     checkPaths(o.selection.checks);
     requireHook((await server.call("hooks/list", { cwds: [cwd] })).data, cwd);
@@ -58,20 +69,36 @@ export async function connect(server: Server, o: Launch, session: { slug: string
   const servers = Object.keys(config.mcp_servers ?? {});
   if (servers.some(key => !/^[\w-]+$/.test(key))) throw new Error("Cannot isolate a configured MCP server.");
   const params = {
-    cwd, model: session.slug, modelProvider: "openai", approvalPolicy: "never", sandbox: work ? "workspace-write" : "read-only",
+    cwd, model: session.slug, modelProvider: "openai", approvalPolicy: workspace ? "on-request" : "never",
+    ...(workspace && { approvalsReviewer: "auto_review" }), sandbox: work ? "workspace-write" : "read-only",
     developerInstructions: instructions(o),
     config: {
       ...Object.fromEntries(servers.map(name => [`mcp_servers.${name}.enabled`, false])),
-      "sandbox_workspace_write.network_access": false,
+      "sandbox_workspace_write.network_access": workspace?.networkAccess ?? false,
+      ...(work && session.effort && { model_reasoning_effort: session.effort }),
       "sandbox_workspace_write.writable_roots": roots.slice(1),
     },
   };
-  const started = session.previous
-    ? await server.call("thread/resume", { ...params, threadId: session.previous, excludeTurns: true })
-    : await server.call("thread/start", { ...params, allowProviderModelFallback: false, ephemeral: o.role === "editor", dynamicTools: tools(o.role) });
-  if (!started.thread?.id || started.model !== session.slug || started.modelProvider !== "openai" || started.approvalPolicy !== "never" ||
-    started.sandbox?.type !== (work ? "workspaceWrite" : "readOnly") || started.sandbox.networkAccess !== false) {
-    throw new Error("Codex did not select the requested model and sandbox. No turn was started.");
+  async function open(history: HistoryOptions = {}) {
+    const started = session.previous
+      ? await server.call("thread/resume", { ...params, threadId: session.previous, excludeTurns: history.excludeTurns ?? true,
+          initialTurnsPage: history.initialTurnsPage })
+      : await server.call("thread/start", { ...params, historyMode: history.historyMode, allowProviderModelFallback: false,
+          ephemeral: o.role === "editor", dynamicTools: tools(o.role) });
+    const sandbox = started.sandbox;
+    if (!started.thread?.id || (session.previous && started.thread.id !== session.previous) ||
+      started.model !== session.slug || started.modelProvider !== "openai" || started.approvalPolicy !== params.approvalPolicy ||
+      (workspace && started.approvalsReviewer !== "auto_review") ||
+      sandbox?.type !== (work ? "workspaceWrite" : "readOnly") || sandbox.networkAccess !== (workspace?.networkAccess ?? false) ||
+      (workspace && roots.slice(1).some(root => !sandbox.writableRoots?.includes(root)))) {
+      throw new Error("Codex did not select the requested thread, model, approval policy or sandbox. No turn was started.");
+    }
+    return started;
   }
-  return started.thread.id as string;
+  return { initialized, open };
+}
+
+export async function connect(server: Server, o: Launch, session: Session, roots: string[]) {
+  const { open } = await prepare(server, o, session, roots);
+  return (await open()).thread.id as string;
 }

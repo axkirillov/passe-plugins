@@ -4,19 +4,27 @@ import { join } from "node:path";
 
 export function settings(file = new URL("./plugin.json", import.meta.url)) {
   const data = JSON.parse(readFileSync(file, "utf8"));
-  const keys = ["openai", "models", "instructions", "skills", "checks"];
+  const keys = ["openai", "models", "instructions", "skills", "checks", "terminal", "reviewedWorkspace"];
   if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).some(k => !keys.includes(k))) throw new Error("Invalid provider/plugin.json keys.");
   const { openai = "codex", models = {} } = data;
   if (!models || typeof models !== "object" || Array.isArray(models) || Object.keys(models).some(key => !openAI(key)) ||
     [openai, ...Object.values(models)].some(value => value !== "codex" && value !== "pi")) {
     throw new Error("Use codex or pi for openai and for each full OpenAI spec in models.");
   }
-  function paths(key: string) {
-    const values = data[key] ?? [];
+  const { terminal = false, reviewedWorkspace } = data;
+  if (typeof terminal !== "boolean" && (!Array.isArray(terminal) || terminal.some(id => typeof id !== "string" || !/^[\w][\w.-]*$/.test(id)))) {
+    throw new Error("provider: terminal must be a boolean or a list of task IDs.");
+  }
+  if (reviewedWorkspace !== undefined && (!reviewedWorkspace || typeof reviewedWorkspace.networkAccess !== "boolean" ||
+    !Array.isArray(reviewedWorkspace.writableRoots) || Object.keys(reviewedWorkspace).some(key => !["networkAccess", "writableRoots"].includes(key)))) {
+    throw new Error("provider: reviewedWorkspace needs networkAccess and writableRoots.");
+  }
+  function paths(key: string, values = data[key] ?? []) {
     if (!Array.isArray(values) || values.some(path => typeof path !== "string" || !/^(?:~?\/)\S/.test(path))) throw new Error(`provider: ${key} needs absolute paths.`);
     return values.map(path => path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
   }
-  return { openai, models, skills: paths("skills"), instructions: paths("instructions"), checks: paths("checks") };
+  const workspace = reviewedWorkspace && { networkAccess: reviewedWorkspace.networkAccess, writableRoots: paths("writableRoots", reviewedWorkspace.writableRoots) };
+  return { openai, models, terminal, reviewedWorkspace: workspace, skills: paths("skills"), instructions: paths("instructions"), checks: paths("checks") };
 }
 
 function openAI(spec: string) {
@@ -25,5 +33,5 @@ function openAI(spec: string) {
 
 export function sessionProvider(request: { model?: string; resume: boolean }, config = settings()) {
   if (!request.resume && (!request.model || !openAI(request.model) || (config.models[request.model] ?? config.openai) === "pi")) return;
-  return { driver: "codex", instructions: config.instructions, skills: config.skills, checks: config.checks };
+  return { driver: "codex", terminal: config.terminal, reviewedWorkspace: config.reviewedWorkspace, instructions: config.instructions, skills: config.skills, checks: config.checks };
 }

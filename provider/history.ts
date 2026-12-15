@@ -7,7 +7,7 @@ export type Launch = {
   plugin: string; role: "session" | "expo" | "editor"; interactive: boolean; model?: string; effort?: string;
   sessionId?: string; transcript?: string; message?: string; relay?: string;
   agentDir: string; sessionsDir: string; taskHome: string;
-  selection: { driver: string; skills: string[]; instructions: string[]; checks: string[] };
+  selection: { driver: string; terminal?: boolean | string[]; reviewedWorkspace?: { networkAccess: boolean; writableRoots: string[] }; skills: string[]; instructions: string[]; checks: string[] };
 };
 
 export function history(o: Launch) {

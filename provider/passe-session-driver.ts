@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { activity } from "./activity.ts";
-import { connect, serverArgs, writableRoots } from "./codex.ts";
+import { prepare, serverArgs, writableRoots } from "./codex.ts";
 import { history, reporter, type Launch } from "./history.ts";
-import { Server } from "./server.ts";
+import { launchTerminal, useTerminal } from "./terminal.ts";
+import { RpcError, Server } from "./server.ts";
 import { Actions } from "./tools.ts";
 
 async function main(o: Launch) {
+  const ui = useTerminal(o) && !!process.stdin.isTTY && !!process.stdout.isTTY;
+  let terminal: Awaited<ReturnType<typeof launchTerminal>> | undefined;
   const session = history(o);
   const roots = writableRoots(o);
   const report = await reporter(o, session);
@@ -18,7 +21,7 @@ async function main(o: Launch) {
   const running = new Map<string, number>();
   let sequence = 0;
   function progress(text: string) {
-    if (o.interactive && !editor) process.stdout.write(text + "\n");
+    if (!ui && o.interactive && !editor) process.stdout.write(text + "\n");
   }
   let threadId: string | undefined;
   let turnId: string | undefined;
@@ -26,7 +29,7 @@ async function main(o: Launch) {
   let opened = false;
   let ended = false;
   let last = "";
-  let terminal = false;
+  let raw = false;
 
   function finish(error?: Error) {
     if (ended) return;
@@ -36,8 +39,9 @@ async function main(o: Launch) {
       process.exitCode = 1;
     }
     actions.controller.abort();
+    terminal?.close();
     server.close();
-    if (terminal) {
+    if (raw) {
       process.stdin.setRawMode(false);
       process.stdout.write("\x1b[?2004l");
     }
@@ -49,9 +53,21 @@ async function main(o: Launch) {
     if (opened && !ended) report(running.size ? "shell" : busy ? "busy" : "idle", actions.jobs.size > 0);
   }
 
+  function input(text: string) {
+    return [{ type: "text", text, text_elements: [] }];
+  }
+
   function enqueue(text: string) {
     if (!text.trim() || ended) return;
-    if (busy) progress("Message queued for the next turn.");
+    if (busy && turnId && o.role === "session") {
+      void server.call("turn/steer", { threadId, expectedTurnId: turnId, input: input(text) }).catch(error => {
+        if (ended) return;
+        if (!(error instanceof RpcError)) return finish(error);
+        queue.push(text);
+        pump();
+      });
+      return;
+    }
     queue.push(text);
     pump();
   }
@@ -68,9 +84,9 @@ async function main(o: Launch) {
     busy = true;
     progress("Working…");
     last = "";
-    session.message("user", [{ type: "text", text }]);
+    if (o.role !== "session") session.message("user", [{ type: "text", text }]);
     state();
-    void server.call("turn/start", { threadId, input: [{ type: "text", text, text_elements: [] }], effort: session.effort })
+    void server.call("turn/start", { threadId, input: input(text), effort: session.effort })
       .catch(finish);
   }
 
@@ -85,8 +101,15 @@ async function main(o: Launch) {
     return actions.request(method, params);
   };
   server.onEvent = (method, p) => {
-    if (!opened || ended || p.threadId !== threadId) return;
-    if (method === "turn/started") turnId = p.turn.id;
+    if (ended) return;
+    terminal?.event(method, p);
+    if (!opened || p?.threadId !== threadId) return;
+    if (method === "turn/started") {
+      turnId = p.turn.id;
+      busy = true;
+      state();
+      if (o.role === "session") for (const text of queue.splice(0)) enqueue(text);
+    }
     if (method === "thread/tokenUsage/updated") {
       const u = p.tokenUsage.last;
       session.message("assistant", [], { usage: { input: Math.max(0, u.inputTokens - u.cachedInputTokens), cacheRead: u.cachedInputTokens,
@@ -103,6 +126,10 @@ async function main(o: Launch) {
     }
     if (method === "item/completed") {
       const { id, type, text, status } = p.item;
+      if (type === "userMessage" && o.role === "session") {
+        const content = p.item.content.map((item: any) => ({ type: "text", text: item.type === "text" ? item.text : `[${item.type}]` }));
+        session.message("user", content);
+      }
       const number = running.get(id);
       if (running.delete(id)) {
         const outcome = status === "failed" || p.item.success === false || (typeof p.item.exitCode === "number" && p.item.exitCode !== 0) ? "Failed" : status === "declined" ? "Declined" : "Finished";
@@ -113,7 +140,7 @@ async function main(o: Launch) {
       if (type === "agentMessage" && text) {
         last = text;
         session.message("assistant", [{ type: "text", text }], { stopReason: "stop" });
-        if (!editor) process.stdout.write(text + "\n");
+        if (!ui && !editor) process.stdout.write(text + "\n");
       }
     }
     if (method === "turn/completed" && p.turn.id === turnId) {
@@ -124,7 +151,7 @@ async function main(o: Launch) {
         const reason = "Codex turn failed. Check sign-in, model access and quota in Codex.";
         session.message("assistant", [{ type: "text", text: reason }], { stopReason: "error" });
         if (!o.interactive || o.role === "expo") return finish(new Error(reason));
-        process.stderr.write(reason + "\n");
+        if (!ui) process.stderr.write(reason + "\n");
       }
       if (editor) process.stdout.write(last + "\n");
       pump();
@@ -133,15 +160,29 @@ async function main(o: Launch) {
   process.once("SIGTERM", () => finish());
   process.once("SIGHUP", () => finish());
   process.on("SIGINT", interrupt);
-  try {
-    threadId = await connect(server, o, session, roots);
+  function ready(id: string) {
     if (ended) return;
-    session.start(threadId);
+    session.start(id);
+    threadId = id;
     opened = true;
+  }
+  try {
+    const prepared = await prepare(server, o, session, roots);
+    if (ended) return;
+    if (ui) {
+      terminal = await launchTerminal(server, prepared, session, o.message, id => {
+        ready(id);
+        if (!o.message) state();
+      }, finish);
+      if (ended) terminal.close();
+      return;
+    }
+    ready((await prepared.open()).thread.id);
+    if (ended) return;
     if (o.interactive) {
       process.stdout.write(`Codex · ${session.slug} · ${session.effort}\n`);
       if (process.stdin.isTTY) {
-        terminal = true;
+        raw = true;
         process.stdin.setRawMode(true);
         process.stdout.write("\x1b[?2004h");
       }

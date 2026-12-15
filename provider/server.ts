@@ -1,6 +1,14 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
+export class RpcError extends Error {
+  code: number;
+  constructor(code: number, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
 export class Server {
   next = 0;
   pending = new Map<number, { resolve(value: any): void; reject(error: Error): void }>();
@@ -22,8 +30,9 @@ export class Server {
   }
 
   async initialize() {
-    await this.call("initialize", { clientInfo: { name: "passe", title: "Passe", version: "1.0.0" }, capabilities: { experimentalApi: true } });
+    const result = await this.call("initialize", { clientInfo: { name: "passe", title: "Passe", version: "1.0.0" }, capabilities: { experimentalApi: true } });
     this.send({ method: "initialized" });
+    return result;
   }
 
   send(message: unknown) {
@@ -54,7 +63,7 @@ export class Server {
     }
     const pending = this.pending.get(id);
     this.pending.delete(id);
-    if (error) pending?.reject(new Error(`Codex request ${id} failed (${error.code}). Check model access, authentication and thread availability.`));
+    if (error) pending?.reject(new RpcError(error.code, `Codex request ${id} failed (${error.code}). Check model access, authentication and thread availability.`));
     else pending?.resolve(result);
   }
 

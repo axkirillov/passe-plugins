@@ -32,9 +32,23 @@ New `openai/` and `openai-codex/` models use the native Codex app server. Claude
 }
 ```
 
-The three lists optionally name additional skills directories, instruction files and executable Bash checks (`.mjs` runs under Node). Paths may start with `~/`. A check receives a PreToolUse JSON object on stdin. Exit successfully with no output or an explicit allow, or deny with a nonzero exit or a deny decision. These are command checks, not a sandbox. They do not cover every tool path, including input to an already running shell. No pi extensions or Auto classifier run in Codex. Codex uses workspace-write with no shell network access and declines approval requests. Set a model to pi when its tasks require pi's policies or broader access.
+The three lists optionally name additional skills directories, instruction files and executable Bash checks (`.mjs` runs under Node). Paths may start with `~/`. A check receives a PreToolUse JSON object on stdin. Exit successfully with no output or an explicit allow, or deny with a nonzero exit or a deny decision. These are command checks, not a sandbox. They do not cover every tool path, including input to an already running shell. The provider also rejects direct Bash calls to `security find-generic-password` and `security dump-keychain`. No pi extensions or pi Auto classifier run in Codex.
 
-The driver stores the thread ID and a summary transcript in Passe’s existing pi-compatible session store. Codex owns the full thread, including tool outputs. Existing conversations keep their driver. The terminal accepts pasted prompts, not Codex slash commands. `passe_relay` waits for edits, `passe_background` notifies the thread after a read-only sandboxed job, and `passe_action` handles lifecycle commands. Expo uses a read-only thread with `passe_route` for routing and no shell; the settings editor uses an ephemeral read-only thread without routing actions. The plugin and CLI must be available on the machine that runs the session.
+By default, work sessions use workspace-write with shell networking off and approvals disabled. To use native Codex Auto-review on requests for additional permissions, add `reviewedWorkspace` to the installed provider settings. The example grants network access to shell commands and read-only background jobs, and lets the model write to the specified extra directory. Only include directories you intend to make writable. Paths resolve on the session machine. Existing directories are canonicalized and missing paths are skipped. Codex may still protect paths such as Git metadata. Auto-review only evaluates actions that require approval. The driver checks the effective policy before submitting the first message and declines any remaining manual approval prompts.
+
+```json
+{
+  "terminal": ["example-task-id"],
+  "reviewedWorkspace": {
+    "networkAccess": true,
+    "writableRoots": ["~/development/repos"]
+  }
+}
+```
+
+Set `terminal` to a list of Passe task IDs to try the native Codex terminal on specific tasks, or `true` for all interactive Codex tasks. The default is `false`. This setting selects the interface independently of `reviewedWorkspace`, which applies to all Codex work sessions on their next launch. Remove `reviewedWorkspace` to return to the default permissions.
+
+The driver stores the thread ID and a summary transcript in Passe’s existing pi-compatible session store. Codex owns the full thread, including tool outputs. Existing conversations keep their driver. With the terminal enabled, the session host runs the Codex CLI from launch. Line attaches to the existing terminal, so closing the viewer leaves the conversation running. The CLI connects through a private, single-client Unix socket. Passe owns the thread, model, effort, approval policy and tools. Commands to switch threads, run direct shell commands or change these settings are unavailable. Use a handoff to switch an existing run. Without a terminal, the progress display accepts pasted prompts. A message during work can steer the current turn. A pending Relay still waits for a reply. `passe_relay` waits for edits, `passe_background` notifies the thread after a read-only sandboxed job, and `passe_action` handles lifecycle commands. Expo uses a read-only thread with `passe_route` for routing and no shell; the settings editor uses an ephemeral read-only thread without routing actions. The plugin and CLI must be available on the machine that runs the session.
 
 ## error-ledger
 

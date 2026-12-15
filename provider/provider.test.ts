@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { activity } from "./activity.ts";
-import { connect, serverArgs } from "./codex.ts";
+import { connect, prepare, serverArgs } from "./codex.ts";
 import { history, type Launch } from "./history.ts";
 import { hookCommand, inspect, requireHook } from "./policy.ts";
 import { Server } from "./server.ts";
 import { settings, sessionProvider } from "./session-provider.ts";
+import { terminalArgs, terminalRequests, useTerminal } from "./terminal.ts";
 import { Actions, documentPath, routeAllowed, tools } from "./tools.ts";
 
 assert.equal(activity({ type: "dynamicToolCall", tool: "passe_relay" }), "Waiting for your Relay reply");
@@ -88,6 +89,78 @@ for (const role of ["editor", "expo"] as const) {
   assert.equal(calls.at(-1).params.ephemeral, role === "editor");
   assert.ok(serverArgs(role).includes("shell_tool"));
 }
+assert.throws(() => config({ reviewedWorkspace: { networkAccess: "yes", writableRoots: [] } }));
+assert.throws(() => config({ reviewedWorkspace: { networkAccess: true, writableRoots: ["relative"] } }));
+assert.throws(() => config({ terminal: [true] }));
+const selected = config({ terminal: ["trial"], reviewedWorkspace: { networkAccess: true, writableRoots: [dir] } });
+const work = { ...launch, selection: sessionProvider({ model, resume: false }, selected)! };
+writeFileSync(join(dir, "record.json"), JSON.stringify({ task: "other" }));
+assert.equal(useTerminal(work, dir), false);
+writeFileSync(join(dir, "record.json"), JSON.stringify({ task: "trial" }));
+assert.equal(useTerminal(work, dir), true);
+assert.equal(useTerminal({ ...work, interactive: false }, dir), false);
+for (const role of ["expo", "editor"] as const) {
+  assert.equal(useTerminal({ ...work, role }, dir), false);
+  await connect(fake, { ...work, role }, session, []);
+  const p = calls.at(-1).params;
+  assert.equal(p.approvalPolicy, "never");
+  assert.equal(p.config["sandbox_workspace_write.network_access"], false);
+  assert.equal(p.approvalsReviewer, undefined);
+}
+for (const command of ["security find-generic-password", "/usr/bin/security dump-keychain"]) {
+  assert.match((await inspect({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } }, dir, join(dir, "absent"), []))!, /Keychain/);
+}
+
+await assert.rejects(connect(fake, work, session, [process.cwd(), dir]), /sandbox/);
+const reviewed = { ...fake, call: async (method: string, params: any) => {
+  const value = await fake.call(method, params);
+  if (method === "thread/start" || method === "thread/resume") {
+    value.sandbox.networkAccess = true;
+    value.sandbox.writableRoots = [dir];
+  }
+  return value;
+} } as Server;
+const mismatched = { ...reviewed, call: async (method: string, params: any) => {
+  const value = await reviewed.call(method, params);
+  return method === "thread/start" ? { ...value, approvalsReviewer: "user" } : value;
+} } as Server;
+await assert.rejects(connect(mismatched, work, session, [process.cwd(), dir]), /approval policy/);
+const attached: string[] = [];
+const request = terminalRequests(reviewed, await prepare(reviewed, work, session, [process.cwd(), dir]), session, id => attached.push(id));
+await assert.rejects(request("thread/start"), /Unavailable/);
+await request("initialize");
+await assert.rejects(request("thread/resume", { threadId: "other" }), /Unavailable/);
+await request("thread/start", { approvalPolicy: "never", config: {}, sandbox: "danger-full-access", dynamicTools: [] });
+assert.deepEqual(attached, ["thread-one"]);
+const started = calls.at(-1).params;
+assert.equal(started.approvalPolicy, "on-request");
+assert.equal(started.approvalsReviewer, "auto_review");
+assert.equal(started.config["sandbox_workspace_write.network_access"], true);
+assert.deepEqual(started.config["sandbox_workspace_write.writable_roots"], [dir]);
+assert.equal(started.sandbox, "workspace-write");
+assert.deepEqual(started.dynamicTools, tools("session"));
+const threadId = "thread-one";
+const input = [{ type: "text", text: "This session is being parked.", text_elements: [] }];
+const unsafe = { threadId, input, sandboxPolicy: { type: "dangerFullAccess" }, permissions: "other", approvalPolicy: "never",
+  approvalsReviewer: "user", model: "other", cwd: "/", collaborationMode: {}, runtimeWorkspaceRoots: ["/"], clientUserMessageId: "c" };
+await request("turn/start", unsafe);
+assert.deepEqual(calls.at(-1).params, { threadId, input, clientUserMessageId: "c", effort: "high" });
+await request("turn/steer", { ...unsafe, expectedTurnId: "active" });
+assert.deepEqual(calls.at(-1), { method: "turn/steer", params: { threadId, input, clientUserMessageId: "c", expectedTurnId: "active" } });
+for (const method of ["thread/start", "thread/resume", "thread/fork", "thread/shellCommand", "thread/settings/update", "turn/settings/update",
+  "command/exec", "process/spawn", "fs/writeFile", "config/value/write", "skills/extraRoots/set", "mcpServer/tool/call"]) {
+  await assert.rejects(request(method, unsafe), /Unavailable/);
+}
+await assert.rejects(request("turn/start", { ...unsafe, threadId: "other" }), /Unavailable/);
+const resume = terminalRequests(reviewed, await prepare(reviewed, work, next, [process.cwd(), dir]), next, id => attached.push(id));
+await resume("initialize");
+await assert.rejects(resume("thread/start"), /Unavailable/);
+await assert.rejects(resume("thread/resume", { threadId: "other" }), /Unavailable/);
+await resume("thread/resume", { threadId, path: "/other", excludeTurns: true, initialTurnsPage: { limit: 3 } });
+assert.equal(calls.at(-1).params.path, undefined);
+assert.equal(calls.at(-1).params.initialTurnsPage.limit, 3);
+assert.deepEqual(terminalArgs("unix:///x", next, "message").slice(-4), ["resume", threadId, "--", "message"]);
+
 if (process.env.PASSE_CODEX_CONTRACT) {
   const home = mkdtempSync(join(tmpdir(), "codex-home-"));
   const env = { HOME: home, CODEX_HOME: home, PATH: process.env.PATH };
@@ -103,4 +176,6 @@ if (process.env.PASSE_CODEX_CONTRACT) {
     const id = await connect(isolated, { ...launch, role: "expo" }, session, []);
     assert.ok(id);
   } finally { isolated.close(); }
+  const { terminalContract } = await import("./terminal-contract.test.ts");
+  await terminalContract();
 }

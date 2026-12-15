@@ -26,6 +26,8 @@ export async function inspect(event: any, agentDir: string, hold: string, checks
   if (event.tool_name.startsWith("mcp__")) return "MCP tools are not enabled for this session.";
   if (event.tool_name !== "Bash") return;
   if (typeof event.tool_input?.command !== "string") return "Missing command.";
+  const command = event.tool_input.command.replace(/['"\\]/g, "");
+  if (/\bsecurity\s+(?:find-generic-password|dump-keychain)\b/i.test(command)) return "Keychain command denied.";
   const rules = await import(pathToFileURL(join(agentDir, "hooks/passe-commands.mjs")).href);
   const decision = rules.decide(event)?.hookSpecificOutput;
   if (decision?.permissionDecision === "deny") return decision.permissionDecisionReason;
