@@ -13,7 +13,7 @@ async function main(o: Launch) {
   const session = history(o);
   const roots = writableRoots(o);
   const report = await reporter(o, session);
-  const hold = join(process.env.PASSE_PI_STATE_DIR || o.taskHome, `relay-${randomUUID()}.hold`);
+  const hold = join(process.env.PASSE_STATE_DIR || process.env.PASSE_PI_STATE_DIR || o.taskHome, `relay-${randomUUID()}.hold`);
   const server = new Server(serverArgs(o.role), { ...process.env, PASSE_PROVIDER_AGENT: o.agentDir, PASSE_PROVIDER_HOLD: hold });
   const editor = o.role === "editor";
   const queue: string[] = [];

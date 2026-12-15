@@ -15,11 +15,15 @@ assert.throws(targets, /syncTo/);
 writeFileSync(config, JSON.stringify({ syncTo: ["guest", "guest"] }));
 const calls: string[] = [];
 const notices: { gone?: true }[] = [];
+let enabled = false;
 let offline = true;
-const tick = syncTick({ post: notice => notices.push(notice) }, targets, async name => {
+const tick = syncTick({ harnessEnabled: id => id === "codex" && enabled, post: notice => notices.push(notice) }, targets, async name => {
   calls.push(name);
   if (offline) throw new Error("offline");
 });
+await tick();
+assert.deepEqual(calls, []);
+enabled = true;
 await Promise.all([tick(), tick()]);
 assert.deepEqual(calls, ["guest"]);
 await tick();

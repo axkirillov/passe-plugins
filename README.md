@@ -22,14 +22,25 @@ This plugin runs the Codex harness and schedules optional preference sync from t
 
 The guest needs Python 3.11 or newer and its own regular `~/.codex/config.toml`. The machines plugin must list shared paths covering the host's Codex configuration and the installed provider. The host controls `model`, `model_reasoning_effort`, `service_tier`, `personality` and `model_auto_compact_token_limit`. Guest edits to those fields are replaced on the next sync. Removing a field on the host clears the guest override. An empty source, invalid TOML or a detected concurrent edit stops the write. Passe reports failures in Activity and retries automatically. Hook approvals, project trust and other local settings stay on each machine.
 
-Install with `passe plugin install axkirillov/passe-plugins provider` on a Passe build with the `sessionProvider` hook. Requires Node 24 or newer and a signed-in Codex CLI with its code-mode host (GPT-6.3 Astra requires 0.177.0 or later; CI targets 0.177.4). Run `node ~/.task/plugins/provider/review.ts` and review the Passe PreToolUse hook in Codex before starting a working session. The driver checks hook trust and the sandbox before sending a prompt. Removing the plugin stops routing new sessions but prevents resuming existing Codex threads until it is reinstalled.
+Install with `passe plugin install axkirillov/passe-plugins provider` on a Passe build with
+version 1 harness plugins. The folder name keeps the reviewed hook path stable. The harness
+ID is `codex`. It runs independently of Claude Code and pi. Use Node 24 or newer and a signed-in
+Codex CLI with its code-mode host. CI targets 0.177.4. Review the Passe PreToolUse hook with
+`node ~/.task/plugins/provider/review.ts` before first use. The driver checks hook trust and the
+sandbox before sending a work prompt.
 
-New `openai/` and `openai-codex/` models use the native Codex app server. Claude Code and other pi models keep their existing launchers. Set `openai` to `pi` to change the default, or override full specs individually in `~/.task/plugins/provider/plugin.json`. For example:
+Choose `"agent": "codex"` in `~/.task/models.json` for each OpenAI entry you want Codex to run.
+Keep the full `openai/` or `openai-codex/` spec. Set the expo and editor independently.
+If you restrict `harnesses` in `passe.json`, include `codex` to enable launches and scheduled sync.
+When migrating, move the appropriate default to `defaults.codex` and update or remove
+`defaults.pi`. The old `openai` and `models` plugin settings apply only to older Passe builds.
+Keep the plugin installed to resume existing threads.
+
+Example settings in `~/.task/plugins/provider/plugin.json` follow.
 
 ```json
 {
-  "openai": "codex",
-  "models": { "openai-codex/gpt-6.2-sol": "pi" },
+  "syncTo": [],
   "skills": [],
   "instructions": [],
   "checks": []
@@ -52,7 +63,7 @@ By default, work sessions use workspace-write with shell networking off and appr
 
 Set `terminal` to a list of Passe task IDs to try the native Codex terminal on specific tasks, or `true` for all interactive Codex tasks. The default is `false`. This setting selects the interface independently of `reviewedWorkspace`, which applies to all Codex work sessions on their next launch. Remove `reviewedWorkspace` to return to the default permissions.
 
-The driver stores the thread ID and a summary transcript in Passe’s existing pi-compatible session store. Codex owns the full thread, including tool outputs. Existing conversations keep their driver. With the terminal enabled, the session host runs the Codex CLI from launch. Line attaches to the existing terminal, so closing the viewer leaves the conversation running. The CLI connects through a private, single-client Unix socket. Passe owns the thread, model, effort, approval policy and tools. Commands to switch threads, run direct shell commands or change these settings are unavailable. Use a handoff to switch an existing run. Without a terminal, the progress display accepts pasted prompts. A message during work can steer the current turn. A pending Relay still waits for a reply. `passe_relay` waits for edits, `passe_background` notifies the thread after a read-only sandboxed job, and `passe_action` handles lifecycle commands. Expo uses a read-only thread with `passe_route` for routing and no shell; the settings editor uses an ephemeral read-only thread without routing actions. The plugin and CLI must be available on the machine that runs the session.
+The driver stores the thread ID and summary transcript under `~/.task/harnesses/codex/sessions`. It can resume old provider journals in their original location even when pi is disabled. Codex owns the full thread, including tool outputs. Existing conversations keep their driver. With the terminal enabled, the session host runs the Codex CLI from launch. Line attaches to the existing terminal, so closing the viewer leaves the conversation running. The CLI connects through a private, single-client Unix socket. Passe owns the thread, model, effort, approval policy and tools. Commands to switch threads, run direct shell commands or change these settings are unavailable. Use a handoff to switch an existing run. Without a terminal, the progress display accepts pasted prompts. A message during work can steer the current turn. A pending Relay still waits for a reply. `passe_relay` waits for edits, `passe_background` notifies the thread after a read-only sandboxed job, and `passe_action` handles lifecycle commands. Expo uses a read-only thread with `passe_route` for routing and no shell; the settings editor uses an ephemeral read-only thread without routing actions. The plugin and CLI must be available on the machine that runs the session.
 
 ## error-ledger
 
@@ -105,7 +116,7 @@ starts one session with the failures in its task.
 
 - `fixer/plugin.json` holds the settings:
   - `model`: an alias or a model ID from `~/.task/models.json`. Left out, `defaults.fixer` in
-    `models.json` is used, then passe's default Claude model.
+    `models.json` is used, then the default model on the first catalog harness.
   - `repo`: the repository the worktree is made in. Left out, passe's scratch repository.
   - `prompt`: the file with the instructions, relative to the plugin folder. Left out, `prompt.md`.
 - `fixer/prompt.md` follows the failures in the task. It has the session check for another session
@@ -123,7 +134,7 @@ key to open its menu. `Escape` backs out of the menu first; outside a menu it re
 
 ## line-switcher
 
-Adds **Switch to** to a live session’s row menu. Choose a family, a model version and an effort, or take an alias directly. The menu is the same on Claude and pi rows. Claude models also have a **with Chrome** choice when the session has a pane.
+Adds **Switch to** to a live session’s row menu. Choose a family, a model version and an effort, or take an alias directly. The menu is the same on all harness rows. Claude models also have a **with Chrome** choice when the session has a pane.
 
 Edit `~/.task/plugins/line-switcher/plugin.json` to change the menu. `families` maps each family name to an ordered list of model IDs from `~/.task/models.json`, for example `"GPT": ["astra", "sol"]`. The plugin reads it each time the menu opens. IDs absent from the catalog are skipped; models not assigned to a family stay under **Other models**. Model specs, effort levels and aliases still come from the shared model catalog. Removing the plugin removes the switcher, not the parked-session or new-task picker.
 

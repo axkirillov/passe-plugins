@@ -7,7 +7,7 @@ import { settings } from "./session-provider.ts";
 const execute = promisify(execFile);
 const interval = 5 * 60_000;
 type Notice = { id: string; state: "attention"; title: string; detail?: string; gone?: true };
-type Passe = { post(notice: Notice): void };
+type Passe = { harnessEnabled?(id: string): boolean; post(notice: Notice): void };
 
 async function sync(name: string) {
   const { machineNamed, runArgv } = await import("../machines/machine-provider.ts");
@@ -29,7 +29,8 @@ export function syncTick(passe: Passe, targets: () => string[], run = sync) {
     busy = true;
     const failed = new Set<string>();
     try {
-      await Promise.all(targets().map(async name => {
+      const enabled = passe.harnessEnabled?.("codex") !== false;
+      await Promise.all((enabled ? targets() : []).map(async name => {
         try { await run(name); }
         catch { failed.add(name); }
       }));

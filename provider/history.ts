@@ -15,7 +15,7 @@ export function history(o: Launch) {
   const persistent = o.role !== "editor";
   const lines = persistent && existsSync(file) ? readFileSync(file, "utf8").trimEnd().split("\n") : [];
   const header = lines.length ? JSON.parse(lines[0]!) : undefined;
-  if (lines.length && (header?.passeProvider !== o.plugin || header?.driver !== "codex" || header?.role !== o.role || typeof header?.threadId !== "string" || !header.threadId || !header.id)) throw new Error("Not a resumable Passe Codex session.");
+  if (lines.length && ((header?.passeProvider !== o.plugin && !(o.plugin === "codex" && header?.passeProvider === "provider")) || header?.driver !== "codex" || header?.role !== o.role || typeof header?.threadId !== "string" || !header.threadId || !header.id)) throw new Error("Not a resumable Passe Codex session.");
   const id = header?.id ?? o.sessionId ?? randomUUID();
   const model = o.model ?? header?.model;
   if (!/^(?:openai|openai-codex)\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(model)) throw new Error("Expected a full OpenAI model spec.");
@@ -52,7 +52,7 @@ export function history(o: Launch) {
 export async function reporter(o: Launch, session: ReturnType<typeof history>) {
   if (o.role === "editor") return () => {};
   const { writeReport } = await import(pathToFileURL(join(o.agentDir, "hooks/session-report.mjs")).href);
-  const state = process.env.PASSE_PI_STATE_DIR;
+  const state = process.env.PASSE_STATE_DIR ?? process.env.PASSE_PI_STATE_DIR;
   if (!state) throw new Error("Passe session state directory is missing.");
   mkdirSync(state, { recursive: true, mode: 0o700 });
   const path = join(state, `${process.pid}.json`);
