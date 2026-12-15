@@ -18,6 +18,10 @@ Update installed plugins later with `passe plugin update`.
 
 ## provider
 
+This plugin runs the Codex harness and schedules optional preference sync from the Passe window. To enable it, set `"syncTo": ["passe-linux"]` in the installed provider's `plugin.json`, using names from the machines plugin. The default is an empty list. Restart Passe after updating the plugin. It checks at startup and every five minutes, independently of Codex launches.
+
+The guest needs Python 3.11 or newer and its own regular `~/.codex/config.toml`. The machines plugin must list shared paths covering the host's Codex configuration and the installed provider. The host controls `model`, `model_reasoning_effort`, `service_tier`, `personality` and `model_auto_compact_token_limit`. Guest edits to those fields are replaced on the next sync. Removing a field on the host clears the guest override. An empty source, invalid TOML or a detected concurrent edit stops the write. Passe reports failures in Activity and retries automatically. Hook approvals, project trust and other local settings stay on each machine.
+
 Install with `passe plugin install axkirillov/passe-plugins provider` on a Passe build with the `sessionProvider` hook. Requires Node 24 or newer and a signed-in Codex CLI with its code-mode host (GPT-6.3 Astra requires 0.177.0 or later; CI targets 0.177.4). Run `node ~/.task/plugins/provider/review.ts` and review the Passe PreToolUse hook in Codex before starting a working session. The driver checks hook trust and the sandbox before sending a prompt. Removing the plugin stops routing new sessions but prevents resuming existing Codex threads until it is reinstalled.
 
 New `openai/` and `openai-codex/` models use the native Codex app server. Claude Code and other pi models keep their existing launchers. Set `openai` to `pi` to change the default, or override full specs individually in `~/.task/plugins/provider/plugin.json`. For example:
