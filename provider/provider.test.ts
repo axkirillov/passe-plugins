@@ -8,7 +8,7 @@ import { connect, prepare, serverArgs } from "./codex.ts";
 import { history, type Launch } from "./history.ts";
 import { hookCommand, inspect, requireHook } from "./policy.ts";
 import { Server } from "./server.ts";
-import { settings, sessionProvider } from "./session-provider.ts";
+import { codexEnv, settings, sessionProvider } from "./session-provider.ts";
 import { terminalArgs, terminalRequests, useTerminal } from "./terminal.ts";
 import { Actions, documentPath, routeAllowed, tools } from "./tools.ts";
 
@@ -33,6 +33,11 @@ assert.equal(sessionProvider({ resume: true }, config({ openai: "pi" }))?.driver
 assert.throws(() => config({ openai: "bad" }));
 assert.throws(() => config({ models: { "google/gemini": "codex" } }));
 assert.throws(() => config({ openAi: "pi" }));
+assert.deepEqual(codexEnv(config({ codexHome: { darwin: "/home/a/.codex-passe" } }), "darwin"), { CODEX_HOME: "/home/a/.codex-passe" });
+assert.deepEqual(codexEnv(config({ codexHome: { darwin: "/home/a/.codex-passe" } }), "linux"), {});
+assert.deepEqual(codexEnv(config({}), "darwin"), {});
+assert.throws(() => config({ codexHome: { darwin: "relative" } }));
+assert.throws(() => config({ codexHome: ["/a"] }));
 const launch: Launch = { plugin: "provider", role: "session", model, effort: "high", interactive: true,
   sessionsDir: dir, agentDir: dir, taskHome: dir, selection: sessionProvider({ model, resume: false })! };
 const session = history(launch);

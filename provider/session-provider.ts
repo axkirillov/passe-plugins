@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 export function settings(file = new URL("./plugin.json", import.meta.url)) {
   const data = JSON.parse(readFileSync(file, "utf8"));
-  const keys = ["openai", "models", "instructions", "skills", "checks", "terminal", "reviewedWorkspace", "syncTo"];
+  const keys = ["openai", "models", "instructions", "skills", "checks", "terminal", "reviewedWorkspace", "syncTo", "codexHome"];
   if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).some(k => !keys.includes(k))) throw new Error("Invalid provider/plugin.json keys.");
   const { openai = "codex", models = {} } = data;
   if (!models || typeof models !== "object" || Array.isArray(models) || Object.keys(models).some(key => !openAI(key)) ||
@@ -26,8 +26,16 @@ export function settings(file = new URL("./plugin.json", import.meta.url)) {
     if (!Array.isArray(values) || values.some(path => typeof path !== "string" || !/^(?:~?\/)\S/.test(path))) throw new Error(`provider: ${key} needs absolute paths.`);
     return values.map(path => path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
   }
+  const { codexHome = {} } = data;
+  if (!codexHome || typeof codexHome !== "object" || Array.isArray(codexHome)) throw new Error("provider: codexHome must map platforms to paths.");
+  const homes = Object.fromEntries(Object.entries(codexHome).map(([platform, path]) => [platform, paths("codexHome", [path])[0]]));
   const workspace = reviewedWorkspace && { networkAccess: reviewedWorkspace.networkAccess, writableRoots: paths("writableRoots", reviewedWorkspace.writableRoots) };
-  return { openai, models, terminal, syncTo: [...new Set<string>(syncTo)], reviewedWorkspace: workspace, skills: paths("skills"), instructions: paths("instructions"), checks: paths("checks") };
+  return { openai, models, terminal, syncTo: [...new Set<string>(syncTo)], reviewedWorkspace: workspace, skills: paths("skills"), instructions: paths("instructions"), checks: paths("checks"), codexHome: homes as Record<string, string> };
+}
+
+export function codexEnv(config = settings(), platform: string = process.platform) {
+  const home = config.codexHome[platform];
+  return home ? { CODEX_HOME: home } : {};
 }
 
 function openAI(spec: string) {

@@ -5,9 +5,11 @@ import { prepare, serverArgs, writableRoots } from "./codex.ts";
 import { history, reporter, type Launch } from "./history.ts";
 import { launchTerminal, useTerminal } from "./terminal.ts";
 import { RpcError, Server } from "./server.ts";
+import { codexEnv } from "./session-provider.ts";
 import { Actions } from "./tools.ts";
 
 async function main(o: Launch) {
+  Object.assign(process.env, codexEnv());
   const ui = useTerminal(o) && !!process.stdin.isTTY && !!process.stdout.isTTY;
   let terminal: Awaited<ReturnType<typeof launchTerminal>> | undefined;
   const session = history(o);
