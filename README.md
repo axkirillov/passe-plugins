@@ -16,6 +16,27 @@ passe plugin install ~/development/repos/axkirillov/passe-plugins
 
 Update installed plugins later with `passe plugin update`.
 
+## CLI updates and Codex hook review
+
+Install any of these Activity plugins independently and restart Passe. Update checks run on startup and hourly. Each offer shows the installed version, available stable release and machine. Clicking **Update** runs the installer and checks the resulting CLI version. An offer alone changes nothing.
+
+| Plugin | Action |
+| --- | --- |
+| `codex-update-mac` | Run the standalone `codex update` on macOS. |
+| `codex-update-vm` | Update the VM's Codex CLI and code mode host together. |
+| `claude-update-vm` | Update Claude Code from the Linux ARM64 release manifest. |
+| `pi-update-mac` | Update the Mac's Pi CLI. This replaces the bundled Pi Activity offer while installed. |
+| `pi-update-vm` | Update the VM's own Pi CLI. A launcher shared with the host is rejected. |
+| `codex-hook-review` | Check Passe's PreToolUse hook on the Mac and configured machines every five minutes. **Review hook** opens Terminal on the selected machine. Review the hook in `/hooks` and quit Codex. The plugin never grants trust. |
+
+```sh
+passe plugin install axkirillov/passe-plugins codex-update-mac codex-update-vm claude-update-vm pi-update-mac pi-update-vm codex-hook-review
+```
+
+VM actions use the installed `machines` plugin. Hook review also needs `provider` and a shared plugins directory. It asks the Codex app server for the hook list in each machine's configured Codex home without opening a thread. Pi uses `pi update --self --no-approve` so sharing settings does not cause a CLI update to change extensions on both machines. The Mac's existing Update Pi menu command still covers extensions.
+
+The two Nix updaters expect an active `vm` profile entry from a shared local ARM Linux flake ending in `/vm`. The flake reads `codex.json` with `version`, `cli` and `host`, and `claude.json` with `version` and `checksum`. Hashes are lowercase SHA-256 hex strings. These cards check the profile against the flake, change one version file locally and run `passe vm install`. They leave Git untouched. If installation fails while the old profile is still active, the plugin restores the previous file unless it has been edited concurrently.
+
 ## provider
 
 This plugin runs the Codex harness and schedules optional preference sync from the Passe window. To enable it, set `"syncTo": ["passe-linux"]` in the installed provider's `plugin.json`, using names from the machines plugin. The default is an empty list. Restart Passe after updating the plugin. It checks at startup and every five minutes, independently of Codex launches.
