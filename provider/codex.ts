@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import type { Launch } from "./history.ts";
 import { checkPaths, hookConfig, requireHook } from "./policy.ts";
+import { settings } from "./session-provider.ts";
 import type { Server } from "./server.ts";
 import { tools } from "./tools.ts";
 
@@ -46,14 +47,13 @@ function instructions(o: Launch) {
     o.selection.reviewedWorkspace
       ? "Use native Codex approval requests when additional access is necessary. Respect denials and report them through Relay. Never change the sandbox or bypass a denial."
       : "If your sandbox blocks an operation, never weaken it. Find a safe alternative or explain the blocker via Relay.",
-    "Do not start a second agent.",
   ].join("\n\n");
 }
 
 type Session = { slug: string; effort?: string; previous?: string };
 type HistoryOptions = { excludeTurns?: boolean; initialTurnsPage?: object; historyMode?: string };
 
-export async function prepare(server: Server, o: Launch, session: Session, roots: string[]) {
+export async function prepare(server: Server, o: Launch, session: Session, roots: string[], { mcpServers } = settings()) {
   const cwd = process.cwd();
   const work = o.role === "session";
   const workspace = work ? o.selection.reviewedWorkspace : undefined;
@@ -66,14 +66,14 @@ export async function prepare(server: Server, o: Launch, session: Session, roots
     await server.call("skills/extraRoots/set", { extraRoots: [...new Set(extraRoots.filter(path => existsSync(path)))] });
   }
   const { config } = await server.call("config/read", { cwd, includeLayers: false });
-  const servers = Object.keys(config.mcp_servers ?? {});
-  if (servers.some(key => !/^[\w-]+$/.test(key))) throw new Error("Cannot isolate a configured MCP server.");
+  const disabled = Object.keys(config.mcp_servers ?? {}).filter(name => !work || !mcpServers.includes(name));
+  if (disabled.some(key => !/^[\w-]+$/.test(key))) throw new Error("Cannot isolate a configured MCP server.");
   const params = {
     cwd, model: session.slug, modelProvider: "openai", approvalPolicy: workspace ? "on-request" : "never",
     ...(workspace && { approvalsReviewer: "auto_review" }), sandbox: work ? "workspace-write" : "read-only",
     developerInstructions: instructions(o),
     config: {
-      ...Object.fromEntries(servers.map(name => [`mcp_servers.${name}.enabled`, false])),
+      ...Object.fromEntries(disabled.map(name => [`mcp_servers.${name}.enabled`, false])),
       "sandbox_workspace_write.network_access": workspace?.networkAccess ?? false,
       ...(work && session.effort && { model_reasoning_effort: session.effort }),
       "sandbox_workspace_write.writable_roots": roots.slice(1),

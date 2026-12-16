@@ -52,7 +52,7 @@ assert.throws(() => next.start("thread-two"));
 assert.throws(() => history({ ...launch, role: "expo", transcript: session.file }));
 const hold = join(dir, "hold");
 writeFileSync(hold, "waiting");
-assert.match((await inspect({ hook_event_name: "PreToolUse", tool_name: "Bash" }, dir, hold, []))!, /Relay is open/);
+assert.match((await inspect({ hook_event_name: "PreToolUse", tool_name: "Bash" }, dir, hold, config({})))!, /Relay is open/);
 const path = join(dir, "reply.md");
 writeFileSync(path, "reply");
 assert.equal(documentPath(path, [dir]), path);
@@ -74,7 +74,7 @@ const fake = {
   call: async (method: string, params: any) => {
     calls.push({ method, params });
     if (method === "hooks/list") return { data: [entry] };
-    if (method === "config/read") return { config: { mcp_servers: { configured: {} } } };
+    if (method === "config/read") return { config: { mcp_servers: { configured: {}, other: {} } } };
     if (method === "command/exec") return { stdout: "ok", stderr: "", exitCode: 0 };
     if (method.startsWith("thread/")) return { ...params, thread: { id: "thread-one" },
       sandbox: { type: params.sandbox === "workspace-write" ? "workspaceWrite" : "readOnly", networkAccess: false } };
@@ -84,6 +84,27 @@ await connect(fake, launch, next, [dir]);
 assert.equal(calls.at(-1).method, "thread/resume");
 assert.equal(calls.at(-1).params.threadId, "thread-one");
 assert.equal(calls.at(-1).params.config["mcp_servers.configured.enabled"], false);
+const allowed = config({ mcpServers: ["configured", "configured"] });
+assert.deepEqual(allowed.mcpServers, ["configured"]);
+for (const mcpServers of ["all", [null], ["*"], ["bad.name"], ["a__b"], ["a_"], [""]]) {
+  assert.throws(() => config({ mcpServers }), /mcpServers/);
+}
+const mcp = (tool_name: string) => ({ hook_event_name: "PreToolUse", tool_name });
+const absent = join(dir, "absent");
+const call = mcp("mcp__configured__read");
+assert.match((await inspect(call, dir, absent, config({})))!, /not enabled/);
+assert.match((await inspect(call, dir, hold, allowed))!, /Relay is open/);
+assert.equal(await inspect(call, dir, absent, allowed), undefined);
+for (const name of ["mcp__configured-extra__read", "mcp__other__configured__read", "mcp__configured__"]) {
+  assert.match((await inspect(mcp(name), dir, absent, allowed))!, /not enabled/);
+}
+for (const role of ["session", "editor", "expo"] as const) {
+  const { open } = await prepare(fake, { ...launch, role }, session, [dir], allowed);
+  await open();
+  const overrides = calls.at(-1).params.config;
+  assert.equal(overrides["mcp_servers.configured.enabled"], role === "session" ? undefined : false);
+  assert.equal(overrides["mcp_servers.other.enabled"], false);
+}
 const actions = new Actions({ ...launch, role: "expo" }, fake, [dir], hold, () => {});
 assert.deepEqual(await actions.request("item/commandExecution/requestApproval", {}), { decision: "decline" });
 assert.equal((await actions.request("item/tool/call", { tool: "passe_background" }) as any).success, false);
@@ -113,7 +134,7 @@ for (const role of ["expo", "editor"] as const) {
   assert.equal(p.approvalsReviewer, undefined);
 }
 for (const command of ["security find-generic-password", "/usr/bin/security dump-keychain"]) {
-  assert.match((await inspect({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } }, dir, join(dir, "absent"), []))!, /Keychain/);
+  assert.match((await inspect({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } }, dir, join(dir, "absent"), config({})))!, /Keychain/);
 }
 
 await assert.rejects(connect(fake, work, session, [process.cwd(), dir]), /sandbox/);

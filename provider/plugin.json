@@ -3,5 +3,6 @@
   "models": {},
   "instructions": [],
   "skills": [],
-  "checks": []
+  "checks": [],
+  "mcpServers": []
 }

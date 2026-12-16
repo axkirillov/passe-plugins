@@ -20,10 +20,14 @@ export function checkPaths(checks: string[]) {
   for (const check of checks) accessSync(check, check.endsWith(".mjs") ? constants.R_OK : constants.X_OK);
 }
 
-export async function inspect(event: any, agentDir: string, hold: string, checks = settings().checks) {
+export async function inspect(event: any, agentDir: string, hold: string, { checks, mcpServers }: { checks: string[]; mcpServers: string[] } = settings()) {
   if (event?.hook_event_name !== "PreToolUse" || typeof event.tool_name !== "string") return "Invalid hook request.";
   if (existsSync(hold)) return "Relay is open. Wait for the reply.";
-  if (event.tool_name.startsWith("mcp__")) return "MCP tools are not enabled for this session.";
+  if (event.tool_name.startsWith("mcp__")) {
+    const server = /^mcp__(.+?)__.+$/.exec(event.tool_name)?.[1];
+    if (server && mcpServers.includes(server)) return;
+    return "This MCP server is not enabled for this session.";
+  }
   if (event.tool_name !== "Bash") return;
   if (typeof event.tool_input?.command !== "string") return "Missing command.";
   const command = event.tool_input.command.replace(/['"\\]/g, "");

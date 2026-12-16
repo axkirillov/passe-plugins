@@ -96,7 +96,7 @@ export class Actions {
       if (params.tool === "passe_background") {
         const command = input.command;
         if (typeof command !== "string" || !command.trim()) return result("Expected a command.", false);
-        const denied = await inspect({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: process.cwd() }, this.o.agentDir, this.hold, this.o.selection.checks);
+        const denied = await inspect({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, cwd: process.cwd() }, this.o.agentDir, this.hold, { checks: this.o.selection.checks, mcpServers: [] });
         if (denied) return result(denied, false);
         const processId = randomUUID();
         this.jobs.add(processId);
