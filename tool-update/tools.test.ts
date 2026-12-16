@@ -91,6 +91,42 @@ assert.equal(plan.jobs.flatMap(job => job.labels).length, 5);
 assert.deepEqual(calls, []);
 for (const job of plan.jobs) await job.apply();
 assert.deepEqual(calls, ["Mac codex update", "Mac pi update --self --no-approve", "Linux pi update --self --no-approve", "codexPin claudePin"]);
+const reads: string[] = [];
+const retryPlan = await tools(config, {
+  ...services,
+  async installed(target, tool) {
+    const name = target.name + " " + tool.name;
+    reads.push(name);
+    if (target === mac) return version;
+    if (!reads.includes("wait")) throw new Error("machine unavailable");
+    return before;
+  },
+}, async () => { reads.push("wait"); });
+assert.deepEqual(reads, [
+  "Mac Codex", "Linux Codex", "Linux Claude Code", "Mac Pi", "Linux Pi",
+  "wait", "Linux Codex", "Linux Claude Code", "Linux Pi",
+]);
+assert.deepEqual(retryPlan.problems, []);
+assert.deepEqual(retryPlan.jobs.map(job => job.labels.length), [1, 2]);
+assert.equal(calls.length, 4);
+
+let attempts = 0;
+const unavailable = await tools(config, {
+  ...services,
+  async installed(target, tool) {
+    attempts++;
+    if (target === mac) throw Object.assign(new Error("private arguments"), { code: "ENOENT" });
+    if (tool.name === "Pi") return version;
+    throw Object.assign(new Error("private arguments"), { killed: tool.name === "Codex", code: 127 });
+  },
+}, async () => {});
+assert.equal(attempts, 7);
+assert.deepEqual(unavailable.problems, [
+  "Codex on Mac (command not found)", "Pi on Mac (command not found)",
+  "Codex on Linux (version check timed out)", "Claude Code on Linux (command exited with code 127)",
+]);
+assert.deepEqual(unavailable.jobs, []);
+
 const custom = { targets: { workstation: {} }, tools: [{
   name: "Other", check: ["other", "version"], release: { url: "https://example.org" },
   install: { workstation: { command: ["other", "upgrade"] } },

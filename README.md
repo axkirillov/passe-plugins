@@ -22,7 +22,7 @@ Install `plugin-update` alone for installed plugins. Add `tool-update` for one *
 passe plugin install axkirillov/passe-plugins plugin-update tool-update
 ```
 
-Activity checks at startup and every 15 minutes. The offer lists available releases and any failed checks. Clicking **Update all** runs the listed updates, continues after independent failures and reports the results. **Recheck** refreshes the list. Restart Passe to load changed plugin code. Passe's own app update stays separate.
+Activity checks at startup and every 15 minutes. If a machine version check fails, Activity finishes the other checks, waits ten seconds and retries each failed machine check once. The offer lists available releases and any remaining failures. Clicking **Update all** runs the listed updates, continues after independent failures and reports the results. **Recheck** refreshes the list. Restart Passe to load changed plugin code. Passe's own app update stays separate.
 
 ### Plugin releases
 

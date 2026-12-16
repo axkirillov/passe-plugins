@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { updates, type Plan } from "../plugin-update/batch.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { UpdateError, updates, type Plan } from "../plugin-update/batch.ts";
 import { command, compare, installed, latest, type Destination, type Pinned, type Target, type Tool } from "./releases.ts";
 import { upgrade } from "./profile.ts";
 
@@ -22,7 +23,22 @@ function enabled(tool: Tool) {
   return !tool.skipIfSet?.some(key => process.env[key]);
 }
 
-export async function tools(settings: Config, services = { resolve, installed, latest, command, upgrade }): Promise<Plan> {
+function readFailure(error: unknown) {
+  if (error instanceof UpdateError) return "unrecognized version";
+  if (error && typeof error === "object") {
+    if ("killed" in error && error.killed) return "version check timed out";
+    if ("code" in error && error.code === "ENOENT") return "command not found";
+    if ("code" in error && typeof error.code === "number") return "command exited with code " + error.code;
+  }
+  return "version check failed";
+}
+
+export async function tools(
+  settings: Config,
+  services = { resolve, installed, latest, command, upgrade },
+  waitToRetry = () => delay(10_000),
+): Promise<Plan> {
+  const retries: (() => Promise<void>)[] = [];
   const plan: Plan = { jobs: [], problems: [] };
   const groups = new Map<string, Pinned[]>();
   const targets = new Map<string, Target[]>();
@@ -45,9 +61,16 @@ export async function tools(settings: Config, services = { resolve, installed, l
     }
     for (const { target, install } of pairs) {
       const name = tool.name + " on " + target.name;
-      try {
-        const before = await services.installed(target, tool);
-        if (compare(before, release.version) >= 0) continue;
+      const check = async (canRetry: boolean): Promise<void> => {
+        let before: string;
+        try {
+          before = await services.installed(target, tool);
+          if (compare(before, release.version) >= 0) return;
+        } catch (error) {
+          if (canRetry && target.prefix.length) retries.push(() => check(false));
+          else plan.problems.push(name + " (" + readFailure(error) + ")");
+          return;
+        }
         const label = name + " " + before + " → " + release.version;
         const action = { tool, target, before, release, label };
         if ("pin" in install) {
@@ -57,8 +80,13 @@ export async function tools(settings: Config, services = { resolve, installed, l
         } else {
           plan.jobs.push({ labels: [label], apply: () => services.command(action, install) });
         }
-      } catch { plan.problems.push(name); }
+      };
+      await check(true);
     }
+  }
+  if (retries.length) {
+    await waitToRetry();
+    for (const retry of retries) await retry();
   }
   for (const group of groups.values()) {
     plan.jobs.push({ labels: group.map(item => item.label), apply: () => services.upgrade(group) });
