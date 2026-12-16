@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 
 export type PluginAskOptions = { kind: string; message: string; data?: unknown; declinedText?: string };
-export type PluginCliApi = { taskHome: string; caller(): { cwd: string }; ask(options: PluginAskOptions): Promise<number> };
+export type PluginCliApi = { taskHome: string; caller(): { cwd: string; machine?: string }; ask(options: PluginAskOptions): Promise<number> };
 export type AskCardButton = { id: string; label: string; key?: string; tone?: "primary" | "default"; disabled?: boolean };
 export type AskCardFace = { heading: string; subtitle?: string; subtitleKind?: "command"; buttons: AskCardButton[]; trouble?: string };
 export type AskCardResult = { ok: true } | { ok: false; why: string };
@@ -128,8 +128,11 @@ export async function readMergePr(cwd: string, run: RunGh = defaultRunGh, target
 
 const prNames = (prs: MergePr[]) => prs.map((pr) => `#${pr.number}`).join(", ");
 
-export async function guardPrs(cwd: string, command: string, run: RunGh = defaultRunGh): Promise<Guarded> {
+export async function guardPrs(cwd: string, command: string, run: RunGh = defaultRunGh, machine?: string): Promise<Guarded> {
   const links = prLinks(command);
+  if (machine && !links.length) {
+    return { ok: false, why: `For sessions on ${machine}, include the full PR URL in the merge command, for example 'gh pr merge https://github.com/owner/repo/pull/7 --squash'.` };
+  }
   try {
     const prs = await Promise.all((links.length ? links : [undefined]).map((target) => readMergePr(cwd, run, target)));
     return checkReady(prs);
@@ -397,7 +400,8 @@ export const cli = {
     const { command, messageFile } = parseMergeArgs(args);
     const message = readFileSync(resolve(messageFile), "utf8");
     if (!message.trim()) throw new Error(`${messageFile} is empty; say what the PR changes and why it is ready to merge.`);
-    const guarded = await guardPrs(passe.caller().cwd, command, runGh);
+    const { cwd, machine } = passe.caller();
+    const guarded = await guardPrs(cwd, command, runGh, machine);
     if (!guarded.ok) throw new Error(guarded.why);
     return passe.ask({
       kind: "merge",

@@ -200,8 +200,11 @@ Install with `passe plugin install axkirillov/passe-plugins park-working`. Right
 Provides `passe merge '<command>' --message <file.md>`, the merge ask card, and the `merge` agent
 skill.
 
-- Before opening a card, the CLI reads every linked PR or the current branch’s PR if there are no
-  links. If any lookup fails or a PR is closed or in draft, the session gets the error directly.
+- For remote sessions, include the full PR URL in the command, for example
+  `gh pr merge https://github.com/owner/repo/pull/7 --squash`. The host cannot reliably read
+  the remote worktree’s current branch. Local sessions can omit the URL to use the current branch.
+- Before opening a card, the CLI reads every linked PR or the local branch’s PR.
+  If any lookup fails or a PR is closed or in draft, the session gets the error directly.
   The card uses the titles and head commits from that lookup.
 - **Merge** (`⌘M`) closes the card, verifies no new commits arrived, runs the merge command in the
   session's worktree under Activity, verifies GitHub merged every PR, and returns the result to the

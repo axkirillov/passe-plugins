@@ -262,10 +262,19 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
       assert.equal(args[2], "--json");
       throw new Error("no PR for current branch");
     }), /no PR for current branch/);
+    const remote = { ...passe, caller: () => ({ cwd: "/mounted/repo", machine: "passe-linux" }) };
+    let remoteLookups = 0;
+    for (const command of ["gh pr merge --squash", "gh pr merge 7 --squash"]) {
+      await assert.rejects(cli.run([command, "--message", msg], remote, async () => {
+        remoteLookups++;
+        return JSON.stringify(pr7);
+      }), /passe-linux.*full PR URL in the merge command/);
+    }
+    assert.equal(remoteLookups, 0);
     assert.deepEqual(asked, []);
 
-    const code = await cli.run(args, passe, async (args, cwd) => {
-      assert.equal(cwd, "/repo");
+    const code = await cli.run(args, remote, async (args, cwd) => {
+      assert.equal(cwd, "/mounted/repo");
       assert.equal(args[2], pr7.url);
       return JSON.stringify(pr7);
     });
