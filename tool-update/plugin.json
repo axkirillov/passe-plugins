@@ -1,0 +1,47 @@
+{
+  "targets": {
+    "Mac": { "platform": "darwin" },
+    "VM": { "machine": "*", "profile": "vm", "system": "aarch64-linux" }
+  },
+  "tools": [
+    {
+      "name": "Codex",
+      "check": ["codex", "--version"],
+      "release": { "url": "https://api.github.com/repos/openai/codex/releases/latest", "path": "tag_name", "prefix": "rust-v" },
+      "install": {
+        "Mac": { "command": ["codex", "update"] },
+        "VM": {
+          "pin": "codexPin",
+          "hashes": {
+            "cli": { "path": "assets", "asset": "codex-aarch64-unknown-linux-musl.tar.gz" },
+            "host": { "path": "assets", "asset": "codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz" }
+          }
+        }
+      }
+    },
+    {
+      "name": "Claude Code",
+      "check": ["claude", "--version"],
+      "release": { "url": "https://downloads.claude.ai/claude-code-releases/latest" },
+      "install": {
+        "VM": {
+          "pin": "claudePin",
+          "manifest": "https://downloads.claude.ai/claude-code-releases/{version}/manifest.zst.json",
+          "expect": { "version": "{version}", "platforms.linux-arm64.binary": "claude.zst" },
+          "hashes": { "checksum": { "path": "platforms.linux-arm64.checksum" } }
+        }
+      }
+    },
+    {
+      "name": "Pi",
+      "check": ["pi", "--version"],
+      "release": { "url": "https://pi.dev/api/latest-version", "path": "version" },
+      "skipIfSet": ["PI_OFFLINE", "PI_SKIP_VERSION_CHECK"],
+      "replaceOffer": "pi-",
+      "install": {
+        "Mac": { "command": ["pi", "update", "--self", "--no-approve"] },
+        "VM": { "command": ["pi", "update", "--self", "--no-approve"], "requireLocal": true }
+      }
+    }
+  ]
+}

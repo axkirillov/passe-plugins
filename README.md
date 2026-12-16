@@ -14,28 +14,51 @@ passe plugin install axkirillov/passe-plugins merge
 passe plugin install ~/development/repos/axkirillov/passe-plugins
 ```
 
-Update installed plugins later with `passe plugin update`.
+## Batch updates
 
-## CLI updates and Codex hook review
-
-Install any of these Activity plugins independently and restart Passe. Update checks run on startup and hourly. Each offer shows the installed version, available stable release and machine. Clicking **Update** runs the installer and checks the resulting CLI version. An offer alone changes nothing.
-
-| Plugin | Action |
-| --- | --- |
-| `codex-update-mac` | Run the standalone `codex update` on macOS. |
-| `codex-update-vm` | Update the VM's Codex CLI and code mode host together. |
-| `claude-update-vm` | Update Claude Code from the Linux ARM64 release manifest. |
-| `pi-update-mac` | Update the Mac's Pi CLI. This replaces the bundled Pi Activity offer while installed. |
-| `pi-update-vm` | Update the VM's own Pi CLI. A launcher shared with the host is rejected. |
-| `codex-hook-review` | Check Passe's PreToolUse hook on the Mac and configured machines every five minutes. **Review hook** opens Terminal on the selected machine. Review the hook in `/hooks` and quit Codex. The plugin never grants trust. |
+Install `plugin-update` alone for installed plugins. Add `tool-update` for one **Update all** action covering plugins and configured tools. Restart Passe after installation.
 
 ```sh
-passe plugin install axkirillov/passe-plugins codex-update-mac codex-update-vm claude-update-vm pi-update-mac pi-update-vm codex-hook-review
+passe plugin install axkirillov/passe-plugins plugin-update tool-update
 ```
 
-VM actions use the installed `machines` plugin. Hook review also needs `provider` and a shared plugins directory. It asks the Codex app server for the hook list in each machine's configured Codex home without opening a thread. Pi uses `pi update --self --no-approve` so sharing settings does not cause a CLI update to change extensions on both machines. The Mac's existing Update Pi menu command still covers extensions.
+Activity checks at startup and every 15 minutes. The offer lists available releases and any failed checks. Clicking **Update all** runs the listed updates, continues after independent failures and reports the results. **Recheck** refreshes the list. Restart Passe to load changed plugin code. Passe's own app update stays separate.
 
-The two Nix updaters expect an active `vm` profile entry from a shared local ARM Linux flake ending in `/vm`. The flake defines the Codex version and two SHA-256 hashes in `codexPin` (`version`, `cli`, `host`) and Claude in `claudePin` (`version`, `checksum`). Each card checks the active profile against the flake, edits only its own values in `vm/flake.nix` and runs `passe vm install`. Git stays untouched. If installation fails while the old profile is still active, the plugin restores the previous flake unless it has been edited concurrently.
+### Plugin releases
+
+After both the test suite and the Codex contract pass on main, GitHub Actions publishes a [release](https://github.com/axkirillov/passe-plugins/releases/latest) named `build-<seven commit characters>` with a source bundle. The updater uses Git and an authenticated `gh` to check GitHub installations from repositories that publish this way, including Passe. Local installations and other Git hosts are skipped. The manual `passe plugin update` command still follows the installation source directly.
+
+The updater compares files with the release tree, checks out the matching tag, verifies its full commit and validates the files before replacing changed plugins together per repository. It preserves installed `plugin.json` settings. Other local changes are replaced, including files removed upstream. Previous directories remain under `~/.task/plugin-backups/`. Edits during an update stop the swap and a failure rolls back that repository.
+
+### Configuring tools
+
+Edit [tool-update/plugin.json](tool-update/plugin.json) in the installed plugin and restart Passe. Target names are labels. A local target can limit checks by Node platform. A remote target selects a `machine` by name or uses `*` for all machines configured in the `machines` plugin. Remove unused targets and their install entries. Each tool defines a version command, an HTTPS release source and one installer per target. Commands are argument arrays. For example, this complete configuration checks a local CLI against a JSON endpoint.
+
+```json
+{
+  "targets": { "Workstation": { "platform": "darwin" } },
+  "tools": [{
+    "name": "Example",
+    "check": ["example", "--version"],
+    "release": { "url": "https://example.org/latest.json", "path": "version", "prefix": "v" },
+    "install": { "Workstation": { "command": ["example", "update"] } }
+  }]
+}
+```
+
+Omit `path` for a plain text version. Versions use three numeric components. `skipIfSet` lists environment variables that disable checks. `replaceOffer` suppresses a matching local Activity offer by ID prefix and version. `requireLocal` rejects a launcher in a shared folder.
+
+The defaults run standalone Codex on macOS, update Pi separately on the Mac and VM, and use Nix for VM Codex and Claude Code. Mac Claude keeps its own automatic updates. Pi updates only the CLI, leaving shared extensions to the **Update Pi** menu command.
+
+Nix targets require the `machines` plugin and an active `vm` profile backed by a shared locked flake. The supplied ARM Linux configuration maps release assets and manifest fields to SHA-256 values in `codexPin` and `claudePin`. The plugin checks the active profile against the flake, edits the configured version and hashes together in `vm/flake.nix`, runs `passe vm install` once per machine and verifies the installed versions. The edits stay local. If installation fails and the old profile remains active, the plugin restores the previous flake unless it changed concurrently.
+
+## Codex hook review
+
+```sh
+passe plugin install axkirillov/passe-plugins codex-hook-review
+```
+
+This independent Activity plugin requires `provider` and checks Passe’s PreToolUse hook every five minutes. It also checks configured machines with `machines` and a shared plugins directory. **Review hook** opens Terminal on the selected machine. Review the hook in `/hooks` and quit Codex. The plugin never grants trust.
 
 ## provider
 

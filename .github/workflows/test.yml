@@ -33,3 +33,29 @@ jobs:
           tar -xzf "$RUNNER_TEMP/host.tar.gz" -C "$RUNNER_TEMP" codex-code-mode-host-x86_64-unknown-linux-musl
           install "$RUNNER_TEMP/codex-code-mode-host-x86_64-unknown-linux-musl" "$RUNNER_TEMP/codex-code-mode-host"
           PATH="$RUNNER_TEMP:$PATH" PASSE_CODEX_CONTRACT=1 node provider/provider.test.ts
+
+  release:
+    needs: [test, codex-contract]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: plugin-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish tested plugins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${GITHUB_SHA:0:7}"
+          archive="passe-plugins-$tag.tar.gz"
+          git archive --format=tar.gz --prefix="passe-plugins-$tag/" --output="$archive" "$GITHUB_SHA"
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is already on main."
+            exit 0
+          fi
+          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --latest --title "$tag" --generate-notes
