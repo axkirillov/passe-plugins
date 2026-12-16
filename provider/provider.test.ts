@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -192,6 +193,8 @@ assert.deepEqual(terminalArgs("unix:///x", next, "message").slice(-4), ["resume"
 if (process.env.PASSE_CODEX_CONTRACT) {
   const home = mkdtempSync(join(tmpdir(), "codex-home-"));
   const env = { HOME: home, CODEX_HOME: home, PATH: process.env.PATH };
+  const status = execFileSync(process.execPath, [join(import.meta.dirname, "check-hook.ts")], { env, encoding: "utf8", timeout: 45_000 });
+  assert.equal(status.trim(), "review", "a fresh Codex home requires hook review before a worktree is reserved");
   const server = new Server(serverArgs("session"), env);
   try {
     await server.initialize();

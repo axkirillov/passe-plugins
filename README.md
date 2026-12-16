@@ -58,7 +58,7 @@ Nix targets require the `machines` plugin and an active `vm` profile backed by a
 passe plugin install axkirillov/passe-plugins codex-hook-review
 ```
 
-This independent Activity plugin requires `provider` and checks Passe’s PreToolUse hook every five minutes. It also checks configured machines with `machines` and a shared plugins directory. **Review hook** opens Terminal on the selected machine. Review the hook in `/hooks` and quit Codex. The plugin never grants trust.
+This independent Activity plugin requires `provider` and checks Passe’s PreToolUse hook every five minutes. With a Passe build that supports `beforeWorktree`, the provider also checks approval on the selected machine before creating a worktree. A missing approval brings **Review hook** back to Activity immediately. After review, retry with the same name. The driver checks the hook again in the new worktree. It also checks configured machines with `machines` and a shared plugins directory. **Review hook** opens Terminal on the selected machine. Review the hook in `/hooks` and quit Codex. The plugin never grants trust.
 
 ## provider
 

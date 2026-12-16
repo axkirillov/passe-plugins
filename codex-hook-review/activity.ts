@@ -6,7 +6,7 @@ type Card = {
   id: string; state: "running" | "attention" | "offer" | "success";
   title: string; detail?: string; target?: string; action?: string; gone?: true;
 };
-type Passe = { post(card: Card): void; harnessEnabled?(id: string): boolean };
+export type Passe = { taskHome: string; post(card: Card): void; harnessEnabled?(id: string): boolean };
 export type Target = { name: string; prefix: string[]; shared: string[] };
 export type Offer = {
   key: string; title: string; detail: string; action: string; progress: string;
@@ -29,7 +29,10 @@ export async function run(target: Target, words: string[], timeout = 20_000) {
 
 export class Notice extends Error {}
 
-export function monitor(name: string, targets: () => Promise<Target[]>, check: Check, minutes: number) {
+type Watch = (passe: Passe, target: Target, publish: (offer: Offer) => void) => () => void;
+
+export function monitor(name: string, targets: () => Promise<Target[]>, check: Check, minutes: number, watch: Watch) {
+  const watchers = new Map<string, () => void>();
   let timer: ReturnType<typeof setInterval> | undefined;
   const offered = new Map<string, { id: string; offer?: Offer }>();
   const busy = new Set<string>();
@@ -61,14 +64,26 @@ export function monitor(name: string, targets: () => Promise<Target[]>, check: C
       await Promise.all(all.map(async target => {
         const key = name + ":" + target.name;
         current.add(key);
+        watchers.get(key)?.();
+        watchers.set(key, watch(passe, target, offer => {
+          if (busy.has(key)) return;
+          remove(passe, key);
+          show(passe, key, target.name, offer);
+        }));
         if (busy.has(key)) return;
-        busy.add(key);
+        const previous = offered.get(key);
         try {
-          show(passe, key, target.name, await check(target));
+          const offer = await check(target);
+          if (previous === offered.get(key)) show(passe, key, target.name, offer);
         } catch (error) {
-          show(passe, key, target.name, undefined, error instanceof Notice ? error.message : "Check connectivity and the tool installation.");
-        } finally { busy.delete(key); }
+          if (previous === offered.get(key)) show(passe, key, target.name, undefined, error instanceof Notice ? error.message : "Check connectivity and the tool installation.");
+        }
       }));
+      for (const [key, stop] of watchers) {
+        if (current.has(key)) continue;
+        stop();
+        watchers.delete(key);
+      }
       for (const key of offered.keys()) if (!current.has(key) && !busy.has(key)) remove(passe, key);
     } catch {
       show(passe, name, "Passe", undefined, "Check the machines plugin and its settings.");

@@ -1,3 +1,4 @@
+import { beforeWorktree } from "./before-worktree.ts";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +20,7 @@ function legacyPath(key: string, folder: string) {
 
 export const harnessPlugin = {
   version: 1,
+  beforeWorktree,
   model: {
     id: "codex", label: "Codex", effortFlag: "--effort", explicitDefault: true, requireModel: true, maker: "openai",
     pattern: "^(?:openai|openai-codex)/[A-Za-z0-9][A-Za-z0-9._-]*$",

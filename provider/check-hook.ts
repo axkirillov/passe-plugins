@@ -1,8 +1,8 @@
 import { homedir } from "node:os";
-import { serverArgs } from "../provider/codex.ts";
-import { requireHook } from "../provider/policy.ts";
-import { Server } from "../provider/server.ts";
-import { codexEnv } from "../provider/session-provider.ts";
+import { serverArgs } from "./codex.ts";
+import { requireHook } from "./policy.ts";
+import { Server } from "./server.ts";
+import { codexEnv } from "./session-provider.ts";
 
 process.chdir(homedir());
 const cwd = process.cwd();
