@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { mac, monitor, Notice } from "./activity.ts";
 import { compare, updatePi } from "./releases.ts";
-import { activate, claudePin, codexPin } from "./profile.ts";
+import { activate, claudePin, codexPin, updateFlake } from "./profile.ts";
 import { reviewCommand } from "../codex-hook-review/index.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "passe-release-"));
@@ -37,9 +37,23 @@ assert.throws(() => claudePin(version, { version, platforms: {} }));
 
 const dir = join(tmp, "vm");
 mkdirSync(dir);
-const file = join(dir, "codex.json");
-const start = JSON.stringify({ version });
-const next = { version: "2.0.0" };
+const file = join(dir, "flake.nix");
+const start = [
+  '  claudePin = { version = "1.0.0"; checksum = "' + checksum + '"; };',
+  '  codexPin = {',
+  '    version = "1.0.0";',
+  '    cli = "' + checksum + '";',
+  '    host = "' + checksum + '";',
+  '  };',
+].join("\n");
+const next = { version: "2.0.0", cli: "b".repeat(64), host: "c".repeat(64) };
+const expected = start.replace('version = "1.0.0";\n', 'version = "2.0.0";\n')
+  .replace("cli = " + JSON.stringify(checksum), "cli = " + JSON.stringify(next.cli))
+  .replace("host = " + JSON.stringify(checksum), "host = " + JSON.stringify(next.host));
+assert.equal(updateFlake(start, version, { version: "2.1.0", checksum: next.cli }),
+  start.replace(version, "2.1.0").replace(checksum, next.cli));
+assert.throws(() => updateFlake(start + "\n" + start, version, next));
+assert.throws(() => updateFlake("", version, next));
 const read = () => readFileSync(file, "utf8");
 const same = async () => true;
 const fail = async () => { throw new Error("failed"); };
@@ -48,13 +62,13 @@ await assert.rejects(activate(file, version, next, fail, same), /restored/);
 assert.equal(read(), start);
 await assert.rejects(activate(file, "0.1.0", next, fail, same), /differs/);
 await activate(file, version, next, async () => {
-  assert.deepEqual(JSON.parse(read()), next);
+  assert.equal(read(), expected);
   await assert.rejects(activate(file, version, next, fail, same), /lock/);
 }, same);
-assert.deepEqual(JSON.parse(read()), next);
+assert.equal(read(), expected);
 writeFileSync(file, start);
 await assert.rejects(activate(file, version, next, fail, async () => false), /verified/);
-assert.deepEqual(JSON.parse(read()), next);
+assert.equal(read(), expected);
 writeFileSync(file, start);
 await assert.rejects(activate(file, version, next, async () => {
   writeFileSync(file, "someone else's edit");

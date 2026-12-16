@@ -35,7 +35,7 @@ passe plugin install axkirillov/passe-plugins codex-update-mac codex-update-vm c
 
 VM actions use the installed `machines` plugin. Hook review also needs `provider` and a shared plugins directory. It asks the Codex app server for the hook list in each machine's configured Codex home without opening a thread. Pi uses `pi update --self --no-approve` so sharing settings does not cause a CLI update to change extensions on both machines. The Mac's existing Update Pi menu command still covers extensions.
 
-The two Nix updaters expect an active `vm` profile entry from a shared local ARM Linux flake ending in `/vm`. The flake reads `codex.json` with `version`, `cli` and `host`, and `claude.json` with `version` and `checksum`. Hashes are lowercase SHA-256 hex strings. These cards check the profile against the flake, change one version file locally and run `passe vm install`. They leave Git untouched. If installation fails while the old profile is still active, the plugin restores the previous file unless it has been edited concurrently.
+The two Nix updaters expect an active `vm` profile entry from a shared local ARM Linux flake ending in `/vm`. The flake defines the Codex version and two SHA-256 hashes in `codexPin` (`version`, `cli`, `host`) and Claude in `claudePin` (`version`, `checksum`). Each card checks the active profile against the flake, edits only its own values in `vm/flake.nix` and runs `passe vm install`. Git stays untouched. If installation fails while the old profile is still active, the plugin restores the previous flake unless it has been edited concurrently.
 
 ## provider
 

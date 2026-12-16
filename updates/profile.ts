@@ -46,20 +46,33 @@ async function profile(target: Target) {
 }
 
 function replace(file: string, before: string, after: string) {
-  if (realpathSync(file) !== file || readFileSync(file, "utf8") !== before) throw new Notice("Version file changed. Review it before retrying.");
+  if (realpathSync(file) !== file || readFileSync(file, "utf8") !== before) throw new Notice("VM flake changed. Review it before retrying.");
   const temporary = file + "." + randomUUID();
   writeFileSync(temporary, after, { flag: "wx" });
   renameSync(temporary, file);
 }
 
-export async function activate(file: string, current: string, next: object, install: () => Promise<void>, unchanged: () => Promise<boolean>) {
+type Pin = ReturnType<typeof codexPin> | ReturnType<typeof claudePin>;
+
+export function updateFlake(source: string, current: string, next: Pin) {
+  const pattern = "cli" in next
+    ? /^([ \t]*codexPin\s*=\s*\{\s*version\s*=\s*")([\d.]+)("\s*;\s*cli\s*=\s*")[a-f0-9]{64}("\s*;\s*host\s*=\s*")[a-f0-9]{64}("\s*;\s*\};)/gm
+    : /^([ \t]*claudePin\s*=\s*\{\s*version\s*=\s*")([\d.]+)("\s*;\s*checksum\s*=\s*")[a-f0-9]{64}("\s*;\s*\};)/gm;
+  const matches = [...source.matchAll(pattern)];
+  if (matches.length !== 1) throw new Notice("Expected one matching tool definition in vm/flake.nix.");
+  const [block, start, previous, middle, suffix, end] = matches[0];
+  if (previous !== current) throw new Notice("The pin differs from the active version. Check the VM profile.");
+  const values = "cli" in next ? checksum(next.cli) + suffix + checksum(next.host) + end : checksum(next.checksum) + suffix;
+  return source.replace(block, () => start + version(next.version) + middle + values);
+}
+
+export async function activate(file: string, current: string, next: Pin, install: () => Promise<void>, unchanged: () => Promise<boolean>) {
   const lock = join(dirname(dirname(file)), ".passe-vm-update");
   try { mkdirSync(lock); }
   catch { throw new Notice("Cannot lock the VM flake. Check for another update."); }
   try {
     const original = readFileSync(file, "utf8");
-    if (JSON.parse(original).version !== current) throw new Notice("The pin differs from the active version. Check the VM profile.");
-    const updated = JSON.stringify(next, null, 2) + "\n";
+    const updated = updateFlake(original, current, next);
     replace(file, original, updated);
     try {
       await install();
@@ -78,7 +91,7 @@ export function upgrade(tool: Tool) {
     const vm = (action: string) => run(mac, ["passe", "vm", action, target.name, "--flake", before.folder], 900_000);
     try { await vm("check"); }
     catch { throw new Notice("The active profile must match the locked flake. Run passe vm check " + target.name + "."); }
-    await activate(join(before.folder, tool + ".json"), current, next,
+    await activate(join(before.folder, "flake.nix"), current, next,
       async () => { await vm("install"); },
       async () => {
         const after = await profile(target);
