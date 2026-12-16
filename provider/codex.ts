@@ -42,11 +42,11 @@ function instructions(o: Launch) {
   if (o.role === "expo") return "You are the Passe task router. Use passe_route with an argument list, never a shell. Route the task exactly as directed. Do not work on it.";
   return [
     ...o.selection.instructions.map(path => readFileSync(path, "utf8")),
-    "This is a Passe session running native Codex. The terminal is not read. All communication with the user must go through passe_relay, including results, questions and blocked actions. Write a Markdown document in the task artifacts or working directory, then call passe_relay alone with its path. It waits and returns the user's edits as a diff. Do not act while waiting. An unchanged document does not approve any denied action. Restate questions verbatim before answering. Use runnable shell fences for commands the user should run.",
+    "This is a Passe session running native Codex. The terminal is not read. All communication with the user must go through passe_relay, including results, questions and blocked actions. Write a Markdown document in the task artifacts or working directory, then call passe_relay alone with its path. It waits and returns the user's edits as a diff. Do not act while waiting. Restate questions verbatim before answering. Use runnable shell fences for commands the user should run.",
     "Use passe_action, not shell, for passe handoff, phase done, park, archive and task done (--message file.md). Use passe_background for long read-only commands needing automatic completion notices.",
     o.selection.reviewedWorkspace
-      ? "Use native Codex approval requests when additional access is necessary. Respect denials and report them through Relay. Never change the sandbox or bypass a denial."
-      : "If your sandbox blocks an operation, never weaken it. Find a safe alternative or explain the blocker via Relay.",
+      ? "Use native Codex approval requests when additional access is necessary; auto-review decides them and treats Relay replies as tool output. Stay within the sandbox and treat denials as final: either use an allowed alternative, or hand the command to the user in Relay with a runnable shell fence so they can run it themselves."
+      : "Stay within the sandbox and treat denials as final: when an operation is blocked, either use an allowed alternative, or hand the command to the user in Relay with a runnable shell fence so they can run it themselves.",
   ].join("\n\n");
 }
 
