@@ -21,6 +21,7 @@ import {
   type AskCardRelayResult,
   type AskCardRunResult,
   type MergePr,
+  type PluginCliApi,
   type RunGh,
   type RunShell,
 } from "./index.ts";
@@ -102,6 +103,12 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   assert.equal(ranShell, false);
   assert.equal(moved.ok, false);
   assert.match(moved.why, /got new commits/);
+
+  const draftGh: RunGh = async () => JSON.stringify({ ...pr7, isDraft: true });
+  const draft = await runMerge("/repo", `gh pr merge ${pr7.url}`, [pr7], draftGh, async () => {
+    assert.fail("a PR converted to a draft must not be merged");
+  });
+  assert.deepEqual(draft, { ok: false, why: "#7 is not open and ready to merge." });
 }
 
 {
@@ -189,6 +196,15 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   };
   const runShell: RunShell = async () => ({ code: 0, output: "squashed" });
 
+  const ready = openMergeCard({
+    ...ctx,
+    data: { command: `gh pr merge ${pr7.url} --squash`, prs: [pr7] },
+  }, { runGh, runShell });
+  assert.equal(ready.face().heading, "Merge PR #7? Add diff button");
+  await Promise.resolve();
+  assert.equal(viewCount, 0);
+  ready.dispose?.();
+
   const card = openMergeCard(ctx, { runGh, runShell, merging: new Set() });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(card.face().heading, "Merge PR #7? Add diff button");
@@ -223,19 +239,42 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
     const msg = join(tmp, "ready.md");
     writeFileSync(msg, "All checks green.\n");
     const asked: unknown[] = [];
-    const code = await cli.run([`gh pr merge ${pr7.url} --squash`, "--message", msg], {
+    const passe: PluginCliApi = {
       taskHome: tmp,
+      caller: () => ({ cwd: "/repo" }),
       ask: async (options) => {
         asked.push(options);
         return 0;
       },
+    };
+    const args = [`gh pr merge ${pr7.url} --squash`, "--message", msg];
+    const both = [`gh pr merge ${pr7.url} && gh pr merge ${pr8.url}`, "--message", msg];
+    await assert.rejects(cli.run(both, passe, async (args) => {
+      if (args[2] === pr7.url) return JSON.stringify(pr7);
+      throw new Error("Command failed: gh pr view #8\naccess denied");
+    }), /The PR could not be read: Command failed: gh pr view #8\naccess denied/);
+    await assert.rejects(cli.run(args, passe, async () => "{}"), /invalid pull request/);
+    for (const pr of [{ ...pr7, isDraft: true }, { ...pr7, state: "CLOSED" }]) {
+      await assert.rejects(cli.run(args, passe, async () => JSON.stringify(pr)), /#7 is not open and ready/);
+    }
+    await assert.rejects(cli.run(["gh pr merge --squash", "--message", msg], passe, async (args, cwd) => {
+      assert.equal(cwd, "/repo");
+      assert.equal(args[2], "--json");
+      throw new Error("no PR for current branch");
+    }), /no PR for current branch/);
+    assert.deepEqual(asked, []);
+
+    const code = await cli.run(args, passe, async (args, cwd) => {
+      assert.equal(cwd, "/repo");
+      assert.equal(args[2], pr7.url);
+      return JSON.stringify(pr7);
     });
     assert.equal(code, 0);
     assert.deepEqual(asked, [
       {
         kind: "merge",
         message: "All checks green.\n",
-        data: { command: `gh pr merge ${pr7.url} --squash` },
+        data: { command: `gh pr merge ${pr7.url} --squash`, prs: [pr7] },
         declinedText: "not yet",
       },
     ]);

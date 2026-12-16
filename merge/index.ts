@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 
 export type PluginAskOptions = { kind: string; message: string; data?: unknown; declinedText?: string };
-export type PluginCliApi = { taskHome: string; ask(options: PluginAskOptions): Promise<number> };
+export type PluginCliApi = { taskHome: string; caller(): { cwd: string }; ask(options: PluginAskOptions): Promise<number> };
 export type AskCardButton = { id: string; label: string; key?: string; tone?: "primary" | "default"; disabled?: boolean };
 export type AskCardFace = { heading: string; subtitle?: string; subtitleKind?: "command"; buttons: AskCardButton[]; trouble?: string };
 export type AskCardResult = { ok: true } | { ok: false; why: string };
@@ -109,19 +109,20 @@ export function parseMergeArgs(args: string[]): { command: string; messageFile: 
   return { command: rest[0]!.trim(), messageFile };
 }
 
+function isMergePr(pr: unknown): pr is MergePr {
+  if (!pr || typeof pr !== "object") return false;
+  const value = pr as Partial<MergePr>;
+  return Number.isInteger(value.number) &&
+    typeof value.url === "string" && value.url.startsWith("https://") &&
+    typeof value.title === "string" &&
+    typeof value.headRefOid === "string" && /^[a-f0-9]{40,64}$/.test(value.headRefOid) &&
+    typeof value.state === "string" &&
+    typeof value.isDraft === "boolean";
+}
+
 export async function readMergePr(cwd: string, run: RunGh = defaultRunGh, target?: string): Promise<MergePr> {
   const pr = JSON.parse(await run(["pr", "view", ...(target ? [target] : []), "--json", "number,url,title,headRefOid,state,isDraft"], cwd));
-  if (
-    !Number.isInteger(pr.number) ||
-    typeof pr.url !== "string" ||
-    !pr.url.startsWith("https://") ||
-    typeof pr.title !== "string" ||
-    !/^[a-f0-9]{40,64}$/.test(pr.headRefOid) ||
-    typeof pr.state !== "string" ||
-    typeof pr.isDraft !== "boolean"
-  ) {
-    throw new Error("GitHub returned an invalid pull request.");
-  }
+  if (!isMergePr(pr)) throw new Error("GitHub returned an invalid pull request.");
   return pr;
 }
 
@@ -129,7 +130,15 @@ const prNames = (prs: MergePr[]) => prs.map((pr) => `#${pr.number}`).join(", ");
 
 export async function guardPrs(cwd: string, command: string, run: RunGh = defaultRunGh): Promise<Guarded> {
   const links = prLinks(command);
-  const prs = await Promise.all((links.length ? links : [undefined]).map((target) => readMergePr(cwd, run, target)));
+  try {
+    const prs = await Promise.all((links.length ? links : [undefined]).map((target) => readMergePr(cwd, run, target)));
+    return checkReady(prs);
+  } catch (e) {
+    return { ok: false, why: `The PR could not be read: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+function checkReady(prs: MergePr[]): Guarded {
   const closed = prs.filter((pr) => pr.state !== "OPEN" || pr.isDraft);
   if (closed.length) return { ok: false, why: `${prNames(closed)} ${closed.length === 1 ? "is" : "are"} not open and ready to merge.` };
   return { ok: true, prs };
@@ -145,6 +154,8 @@ export async function runMerge(
   const now = await Promise.all(guarded.map((pr) => readMergePr(cwd, run, pr.url)));
   const moved = now.filter((pr, i) => pr.headRefOid !== guarded[i]!.headRefOid);
   if (moved.length) return { ok: false, why: `${prNames(moved)} got new commits after the merge card opened, so the command did not run. Review them and ask again.` };
+  const ready = checkReady(now);
+  if (!ready.ok) return ready;
   const ran = await shell(command, cwd);
   if (ran.code !== 0) return { ok: false, why: `The merge command exited ${ran.code}: ${ran.output}` };
   const after = await Promise.all(guarded.map((pr) => readMergePr(cwd, run, pr.url)));
@@ -264,7 +275,12 @@ export function openMergeCard(
   const runShell = deps.runShell ?? defaultRunShell;
   const activeMerges = deps.merging ?? mergingWorktrees;
   const command = commandOf(ctx.data);
-  let reading: MergeReading = command ? "reading" : { ok: false, why: "No merge command was provided." };
+  const prs = (ctx.data as { prs?: unknown } | undefined)?.prs;
+  let reading: MergeReading = !command
+    ? { ok: false, why: "No merge command was provided." }
+    : Array.isArray(prs) && prs.length && prs.every(isMergePr)
+      ? checkReady(prs)
+      : "reading";
   let diffing = false;
   let trouble: string | undefined;
   let disposed = false;
@@ -273,15 +289,10 @@ export function openMergeCard(
     if (!disposed) ctx.update();
   };
 
-  if (command) {
+  if (command && reading === "reading") {
     void (async () => {
       const session = await ctx.session();
-      let next: MergeReading;
-      try {
-        next = session ? await guardPrs(session.cwd, command, runGh) : { ok: false, why: "That session is gone." };
-      } catch (e) {
-        next = { ok: false, why: `The PR could not be read: ${e instanceof Error ? e.message : String(e)}` };
-      }
+      const next: Guarded = session ? await guardPrs(session.cwd, command, runGh) : { ok: false, why: "That session is gone." };
       if (disposed || reading === "merging") return;
       reading = next;
       refresh();
@@ -382,14 +393,16 @@ export function openMergeCard(
 export const cli = {
   name: "merge",
   summary: "ask the user to merge a pull request from a merge card",
-  async run(args: string[], passe: PluginCliApi): Promise<number> {
+  async run(args: string[], passe: PluginCliApi, runGh: RunGh = defaultRunGh): Promise<number> {
     const { command, messageFile } = parseMergeArgs(args);
     const message = readFileSync(resolve(messageFile), "utf8");
     if (!message.trim()) throw new Error(`${messageFile} is empty; say what the PR changes and why it is ready to merge.`);
+    const guarded = await guardPrs(passe.caller().cwd, command, runGh);
+    if (!guarded.ok) throw new Error(guarded.why);
     return passe.ask({
       kind: "merge",
       message,
-      data: { command },
+      data: { command, prs: guarded.prs },
       declinedText: "not yet",
     });
   },
