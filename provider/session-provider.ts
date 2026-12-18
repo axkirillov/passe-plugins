@@ -4,12 +4,12 @@ import { join } from "node:path";
 
 export function settings(file = new URL("./plugin.json", import.meta.url)) {
   const data = JSON.parse(readFileSync(file, "utf8"));
-  const keys = ["openai", "models", "instructions", "skills", "checks", "terminal", "reviewedWorkspace", "syncTo", "codexHome", "mcpServers"];
+  const keys = ["openai", "drivers", "models", "default", "instructions", "skills", "checks", "terminal", "reviewedWorkspace", "syncTo", "codexHome", "mcpServers"];
   if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).some(k => !keys.includes(k))) throw new Error("Invalid provider/plugin.json keys.");
-  const { openai = "codex", models = {} } = data;
-  if (!models || typeof models !== "object" || Array.isArray(models) || Object.keys(models).some(key => !openAI(key)) ||
-    [openai, ...Object.values(models)].some(value => value !== "codex" && value !== "pi")) {
-    throw new Error("Use codex or pi for openai and for each full OpenAI spec in models.");
+  const { openai = "codex", drivers = {} } = data;
+  if (!drivers || typeof drivers !== "object" || Array.isArray(drivers) || Object.keys(drivers).some(key => !openAI(key)) ||
+    [openai, ...Object.values(drivers)].some(value => value !== "codex" && value !== "pi")) {
+    throw new Error("Use codex or pi for openai and for each full OpenAI spec in drivers.");
   }
   const { terminal = false, reviewedWorkspace, syncTo = [], mcpServers = [] } = data;
   if (!Array.isArray(mcpServers) || mcpServers.some(name => typeof name !== "string" || !/^[\w-]+$/.test(name) || name.includes("__") || name.endsWith("_"))) {
@@ -33,7 +33,7 @@ export function settings(file = new URL("./plugin.json", import.meta.url)) {
   if (!codexHome || typeof codexHome !== "object" || Array.isArray(codexHome)) throw new Error("provider: codexHome must map platforms to paths.");
   const homes = Object.fromEntries(Object.entries(codexHome).map(([platform, path]) => [platform, paths("codexHome", [path])[0]]));
   const workspace = reviewedWorkspace && { networkAccess: reviewedWorkspace.networkAccess, writableRoots: paths("writableRoots", reviewedWorkspace.writableRoots) };
-  return { openai, models, terminal, mcpServers: [...new Set<string>(mcpServers)], syncTo: [...new Set<string>(syncTo)], reviewedWorkspace: workspace, skills: paths("skills"), instructions: paths("instructions"), checks: paths("checks"), codexHome: homes as Record<string, string> };
+  return { openai, drivers, terminal, mcpServers: [...new Set<string>(mcpServers)], syncTo: [...new Set<string>(syncTo)], reviewedWorkspace: workspace, skills: paths("skills"), instructions: paths("instructions"), checks: paths("checks"), codexHome: homes as Record<string, string> };
 }
 
 export function codexEnv(config = settings(), platform: string = process.platform) {
@@ -46,6 +46,6 @@ function openAI(spec: string) {
 }
 
 export function sessionProvider(request: { model?: string; resume: boolean }, config = settings()) {
-  if (!request.resume && (!request.model || !openAI(request.model) || (config.models[request.model] ?? config.openai) === "pi")) return;
+  if (!request.resume && (!request.model || !openAI(request.model) || (config.drivers[request.model] ?? config.openai) === "pi")) return;
   return { driver: "codex", terminal: config.terminal, reviewedWorkspace: config.reviewedWorkspace, instructions: config.instructions, skills: config.skills, checks: config.checks };
 }

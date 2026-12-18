@@ -1,0 +1,55 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Codex harness",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "models": {
+      "description": "The models this harness offers. IDs are unique across all harnesses.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "spec", "efforts"],
+        "properties": {
+          "id": { "description": "The stable name workflows, aliases and saved sessions use.", "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+          "label": { "description": "The name passe shows.", "type": "string", "minLength": 1 },
+          "spec": { "description": "The full OpenAI model, for example openai-codex/gpt-6.2-sol.", "type": "string", "pattern": "^(?:openai|openai-codex)/[A-Za-z0-9][A-Za-z0-9._-]*$" },
+          "efforts": {
+            "description": "The efforts to offer, in order. The first is the default.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "enum": ["minimal", "low", "medium", "high", "xhigh"] }
+          }
+        }
+      }
+    },
+    "default": { "description": "The ID of the model this harness starts with. Without it, the first model.", "type": "string" },
+    "openai": { "description": "The driver for OpenAI models: codex or pi.", "enum": ["codex", "pi"] },
+    "drivers": {
+      "description": "A driver for one full OpenAI spec, overriding openai.",
+      "type": "object",
+      "additionalProperties": { "enum": ["codex", "pi"] }
+    },
+    "instructions": { "description": "Instruction files, as absolute paths or paths starting with ~/.", "type": "array", "items": { "type": "string", "pattern": "^~?/\\S" } },
+    "skills": { "description": "Skill folders, as absolute paths or paths starting with ~/.", "type": "array", "items": { "type": "string", "pattern": "^~?/\\S" } },
+    "checks": { "description": "Tool-call check scripts, as absolute paths or paths starting with ~/.", "type": "array", "items": { "type": "string", "pattern": "^~?/\\S" } },
+    "terminal": {
+      "description": "true or false, or the task IDs that get a terminal.",
+      "anyOf": [{ "type": "boolean" }, { "type": "array", "items": { "type": "string", "pattern": "^[\\w][\\w.-]*$" } }]
+    },
+    "reviewedWorkspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["networkAccess", "writableRoots"],
+      "properties": {
+        "networkAccess": { "type": "boolean" },
+        "writableRoots": { "type": "array", "items": { "type": "string", "pattern": "^~?/\\S" } }
+      }
+    },
+    "syncTo": { "description": "Machine names to sync to.", "type": "array", "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" } },
+    "codexHome": { "description": "A Codex home per platform.", "type": "object", "additionalProperties": { "type": "string", "pattern": "^~?/\\S" } },
+    "mcpServers": { "description": "Codex MCP server names.", "type": "array", "items": { "type": "string", "pattern": "^[\\w-]+$" } }
+  }
+}

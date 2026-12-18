@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { errorAction, fallbackModel, fixName, fixRequest, fixStart, promptOf, settingsOf, type TaskStart } from "./index.ts";
+import { errorAction, fixName, fixRequest, fixStart, promptOf, settingsOf, type TaskStart } from "./index.ts";
 
 const home = mkdtempSync(join(tmpdir(), "fixer-"));
 const plugin = mkdtempSync(join(tmpdir(), "fixer-plugin-"));
@@ -43,20 +43,18 @@ try {
   writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ repo: "~/r" }));
   writeFileSync(join(plugin, "prompt.md"), "Be careful.\n");
   assert.deepEqual(settingsOf(plugin), { repo: "~/r", prompt: "prompt.md" });
-  assert.equal(fallbackModel(home), undefined, "no models.json means no fallback");
   writeFileSync(join(home, "models.json"), JSON.stringify({ defaults: { claude: "opus", fixer: "wizard" } }));
-  assert.equal(fallbackModel(home), "wizard");
   const start = fixStart([report], home, plugin, at);
-  assert.deepEqual(start, { request: fixRequest([report], "Be careful."), worktree: "fix-cleanup-failed-1020-090507", repo: "~/r", model: "wizard" });
+  assert.deepEqual(start, { request: fixRequest([report], "Be careful."), worktree: "fix-cleanup-failed-1020-090507", repo: "~/r" }, "without its own model the fix takes the default model, whatever models.json says");
   writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ model: "sol", repo: "~/r" }));
-  assert.equal(fixStart([report], home, plugin, at).model, "sol", "the plugin's own model wins over defaults.fixer");
+  assert.equal(fixStart([report], home, plugin, at).model, "sol", "the plugin's own model is the fix session's model");
   writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ model: "sol" }));
   assert.throws(() => settingsOf(plugin), /needs repo/);
   writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ hook: "fix" }));
   assert.throws(() => settingsOf(plugin), /does not take hook/);
   writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ model: 3, repo: "~/r" }));
   assert.throws(() => settingsOf(plugin), /model must be a non-empty string/);
-  console.log("ok plugin.json names the model and repo, with defaults.fixer in models.json as the fallback");
+  console.log("ok plugin.json names the model and repo, and models.json plays no part");
 
   assert.equal(errorAction.label, "fix");
   assert.equal(errorAction.key, "f");

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,13 +24,6 @@ export function settingsOf(dir = pluginDir): Settings {
 
 export function promptOf(settings: Settings, dir = pluginDir): string {
   return readFileSync(isAbsolute(settings.prompt) ? settings.prompt : join(dir, settings.prompt), "utf8").trim();
-}
-
-export function fallbackModel(taskHome: string): string | undefined {
-  const file = join(taskHome, "models.json");
-  if (!existsSync(file)) return undefined;
-  const fixer = JSON.parse(readFileSync(file, "utf8"))?.defaults?.fixer;
-  return typeof fixer === "string" && fixer ? fixer : undefined;
 }
 
 export function headline(report: ErrorReport): string {
@@ -77,7 +70,7 @@ export function fixName(reports: ErrorReport[], at = new Date()): string {
 
 export function fixStart(reports: ErrorReport[], taskHome: string, dir = pluginDir, at = new Date()): TaskStart {
   const settings = settingsOf(dir);
-  const model = settings.model ?? fallbackModel(taskHome);
+  const model = settings.model;
   return {
     request: fixRequest(reports, promptOf(settings, dir)),
     worktree: fixName(reports, at),
