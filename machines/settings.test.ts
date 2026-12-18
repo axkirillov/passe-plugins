@@ -8,6 +8,7 @@ assert.deepEqual(parseSettings({ machines: { box }, route: { "org/*": "box" } })
   route: [{ pattern: "org/*", machine: "box" }],
 });
 assert.deepEqual(parseSettings({ machines: { box: { ...box, link: ["AGENTS.md", ".claude/skills/*"] } } }).machines[0]!.link, ["AGENTS.md", ".claude/skills/*"]);
+assert.deepEqual(parseSettings({ machines: { box: { ...box, launch: ["/usr/local/bin/sandbox", "--"] } } }).machines[0]!.launch, ["/usr/local/bin/sandbox", "--"]);
 for (const [invalid, why] of [
   [{ machines: [] }, /machines must be an object/],
   [{ machines: { "bad name": box } }, /machine's name/],
@@ -22,6 +23,8 @@ for (const [invalid, why] of [
   [{ machines: { box: { ...box, env: { A: 1 } } } }, /machines.box.env/],
   [{ machines: { box: { ...box, prompt: " " } } }, /machines.box.prompt/],
   [{ machines: { box: { ...box, link: "AGENTS.md" } } }, /machines.box.link/],
+  [{ machines: { box: { ...box, launch: [] } } }, /machines.box.launch/],
+  [{ machines: { box: { ...box, launch: [""] } } }, /machines.box.launch/],
   [{ machines: { box: { ...box, link: [""] } } }, /machines.box.link/],
   [{ machines: { box: { ...box, disk: 1 } } }, /unknown field machines.box.disk/],
   [{ route: { "org/*": "missing" } }, /must name a machine/],

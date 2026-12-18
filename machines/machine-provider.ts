@@ -265,6 +265,10 @@ export function commandOn(machine: Machine, args: string): string | undefined {
       while (words[at] !== undefined && (words[at]!.startsWith("-") || envAssignment.test(words[at]!))) at += envOptionsWithValue.has(words[at]!) ? 2 : 1;
       continue;
     }
+    if (machine.launch?.length && machine.launch.every((word, i) => words[at + i] === word)) {
+      at += machine.launch.length;
+      continue;
+    }
     return words[at];
   }
 }
@@ -314,4 +318,5 @@ export const machineProvider = {
   runWords(name: string, argv: readonly string[], options?: RunOptions) { return runWords(machineNamed(name), argv, options); },
   sessionEnv(name: string) { return machineNamed(name).env; },
   initialPrompt(name: string) { return machineNamed(name).prompt; },
+  launchPrefix(name: string) { return machineNamed(name).launch ?? []; },
 };
