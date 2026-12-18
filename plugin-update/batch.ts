@@ -4,10 +4,10 @@ type Card = {
   id: string; state: "running" | "attention" | "offer" | "success";
   title: string; detail?: string; action?: string; gone?: true;
 };
-export type Passe = { taskHome: string; post(card: Card): void };
+export type Passe = { taskHome: string; post(card: Card): void; settingsProblems?(dir: string): string[] };
 export type Job = { labels: string[]; apply(): Promise<void> };
-export type Plan = { jobs: Job[]; problems: string[] };
-type Source = (home: string) => Promise<Plan>;
+export type Plan = { jobs: Job[]; problems: string[]; retryAt?: number };
+type Source = (home: string, passe: Passe) => Promise<Plan>;
 
 export function batch() {
   const sources = new Map<string, Source>();
@@ -15,6 +15,7 @@ export function batch() {
   let busy = false;
   let checking: Promise<void> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let recheck: ReturnType<typeof setTimeout> | undefined;
   function extend(name: string, source: Source) {
     sources.set(name, source);
   }
@@ -28,9 +29,12 @@ export function batch() {
     busy = true;
     try {
       const plans = await Promise.all([...sources].map(async ([name, source]) => {
-        try { return await source(passe.taskHome); }
+        try { return await source(passe.taskHome, passe); }
         catch { return { jobs: [], problems: [name] }; }
       }));
+      clearTimeout(recheck);
+      const retryAt = Math.min(...plans.map(plan => plan.retryAt ?? Infinity));
+      recheck = retryAt < Infinity ? setTimeout(() => void check(passe), Math.max(0, retryAt - Date.now() + 1000)).unref() : undefined;
       const jobs = plans.flatMap(plan => plan.jobs);
       const problems = plans.flatMap(plan => plan.problems);
       const labels = jobs.flatMap(job => job.labels);

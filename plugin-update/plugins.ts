@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSy
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { UpdateError, type Job, type Plan } from "./batch.ts";
+import { UpdateError, type Job, type Passe, type Plan } from "./batch.ts";
 
 const execute = promisify(execFile);
 const record = ".passe-plugin.json";
@@ -12,6 +12,7 @@ type Entry = { path: string; sha: string; mode: string; type: string };
 type Plugin = { name: string; dir: string; source: string; repo: string; subpath: string };
 type Build = { tag: string; sha: string; files: Entry[] };
 type Change = { plugin: Plugin; files: Entry[]; snapshot: string };
+type Fits = (dir: string) => string[];
 
 async function run(command: string, args: string[]) {
   const { stdout } = await execute(command, args, { timeout: 120_000, encoding: "utf8", maxBuffer: 8 * 1024 ** 2, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
@@ -37,21 +38,50 @@ export function installed(root: string) {
 
 class InvalidBuild extends Error {}
 
-function lookupFailure(error: unknown) {
+function headers(output: string) {
+  const head = output.split(/\r?\n\r?\n/, 1)[0].split(/\r?\n/);
+  const status = /^HTTP\/\S+ (\d{3})/.exec(head[0] ?? "")?.[1];
+  const fields = new Map<string, string>();
+  for (const line of head.slice(1)) {
+    const at = line.indexOf(":");
+    if (at > 0) fields.set(line.slice(0, at).trim().toLowerCase(), line.slice(at + 1).trim());
+  }
+  return { status, fields, body: output.slice(output.search(/\r?\n\r?\n|$/)).trim() };
+}
+
+function body(output: string) {
+  return /^HTTP\//.test(output) ? headers(output).body : output;
+}
+
+export function throttledUntil(output: string, stderr: string, now: number) {
+  const { status, fields, body: text } = headers(output);
+  const limited = /rate limit/i.test(text + stderr) || status === "429" || (!status && /HTTP 429/.test(stderr));
+  if (status ? !["403", "429"].includes(status) : !limited) return;
+  const after = fields.get("retry-after");
+  const reset = fields.get("x-ratelimit-reset");
+  let until: number | undefined;
+  if (after && /^\d+$/.test(after)) until = now + Number(after) * 1000;
+  else if (fields.get("x-ratelimit-remaining") === "0" && reset && /^\d+$/.test(reset)) until = Number(reset) * 1000;
+  else if (limited) until = now + 60_000;
+  return until === undefined ? undefined : Math.min(Math.max(until, now + 1000), now + 3_600_000);
+}
+
+function lookupFailure(error: unknown, now: number): { reason: string; retry?: true; until?: number } {
   if (error instanceof InvalidBuild) return { reason: error.message };
   if (error instanceof SyntaxError) return { reason: "invalid GitHub response" };
-  const { code, killed, stderr } = (error ?? {}) as { code?: string; killed?: boolean; stderr?: string };
+  const { code, killed, stderr = "", stdout = "" } = (error ?? {}) as { code?: string; killed?: boolean; stderr?: string; stdout?: string };
   if (code === "ENOENT") return { reason: "gh not found" };
   if (killed) return { reason: "GitHub request timed out", retry: true };
-  if (/rate limit|HTTP 429/i.test(stderr ?? "")) return { reason: "GitHub rate limit reached" };
-  if (/HTTP 401|gh auth login/i.test(stderr ?? "")) return { reason: "gh sign-in required" };
-  if (/HTTP 403/i.test(stderr ?? "")) return { reason: "GitHub access denied" };
-  if (/HTTP 404/i.test(stderr ?? "")) return { reason: "release or tree unavailable" };
+  const until = throttledUntil(String(stdout), String(stderr), now);
+  if (until) return { reason: "GitHub rate limit reached", until };
+  if (/HTTP 401|gh auth login/i.test(stderr)) return { reason: "gh sign-in required" };
+  if (/HTTP 403/i.test(stderr)) return { reason: "GitHub access denied" };
+  if (/HTTP 404/i.test(stderr)) return { reason: "release or tree unavailable" };
   return { reason: "GitHub request failed", retry: true };
 }
 
 export async function published(repo: string): Promise<Build> {
-  const api = async (path: string) => JSON.parse(await run("gh", ["api", "repos/" + repo + "/" + path]));
+  const api = async (path: string) => JSON.parse(body(await run("gh", ["api", "--include", "repos/" + repo + "/" + path])));
   const release = await api("releases/latest");
   const { tag_name: tag, target_commitish: sha } = release;
   if (release.prerelease || release.draft || !/^[a-f0-9]{40}$/.test(sha) || tag !== "build-" + sha.slice(0, 7)) throw new InvalidBuild("unrecognized build");
@@ -79,6 +109,33 @@ function snapshot(dir: string, base = ""): string {
   return parts.join("\n");
 }
 
+function hashes(dir: string, base = ""): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const name of readdirSync(join(dir, base)).sort()) {
+    const path = base ? base + "/" + name : name;
+    if (name === "node_modules" || name === ".git" || path === record || path === "plugin.json") continue;
+    const stat = lstatSync(join(dir, path));
+    if (stat.isDirectory()) Object.assign(found, hashes(dir, path));
+    else if (stat.isFile()) found[path] = createHash("sha256").update(readFileSync(join(dir, path))).digest("hex");
+  }
+  return found;
+}
+
+export class EditedInPlace extends Error {
+  files: string[];
+  constructor(files: string[]) {
+    super("edited in place: " + files.join(", "));
+    this.files = files;
+  }
+}
+
+export function editedInPlace(dir: string): string[] {
+  const { files } = JSON.parse(readFileSync(join(dir, record), "utf8"));
+  if (!files || typeof files !== "object" || Array.isArray(files)) return [];
+  const current = hashes(dir);
+  return [...new Set([...Object.keys(files), ...Object.keys(current)])].sort().filter(path => files[path] !== current[path]);
+}
+
 export function change(plugin: Plugin, build: Build): Change | undefined {
   const prefix = plugin.subpath + "/";
   const files = build.files.filter(file => file.path.startsWith(prefix) && file.type !== "tree")
@@ -98,10 +155,13 @@ export function change(plugin: Plugin, build: Build): Change | undefined {
     if (!existsSync(here) || blob(here) !== file.sha || (file.mode === "100755" && !(lstatSync(here).mode & 0o111))) changed = true;
   }
   if (!changed && state.split("\n").some(row => row && !expected.has(row.split(":")[0]))) changed = true;
-  return changed ? { plugin, files, snapshot: state } : undefined;
+  if (!changed) return undefined;
+  const edited = editedInPlace(plugin.dir);
+  if (edited.length) throw new EditedInPlace(edited);
+  return { plugin, files, snapshot: state };
 }
 
-export function stage(change: Change, source: string, dest: string, build: Build) {
+export function stage(change: Change, source: string, dest: string, build: Build, fits?: Fits) {
   const { plugin, files } = change;
   mkdirSync(dest);
   for (const file of files) {
@@ -117,7 +177,9 @@ export function stage(change: Change, source: string, dest: string, build: Build
       copyFileSync(join(plugin.dir, path), join(dest, path));
     }
   }
-  const meta = { kind: "git", source: plugin.source, subpath: plugin.subpath, build: build.tag, installedAt: new Date().toISOString() };
+  const misfits = existsSync(join(dest, "plugin.json")) ? fits?.(dest) ?? [] : [];
+  if (misfits.length) throw new UpdateError(plugin.name + "'s plugin.json does not fit " + build.tag + ": " + misfits.join(" ") + " The installed build stays.");
+  const meta = { kind: "git", source: plugin.source, subpath: plugin.subpath, build: build.tag, installedAt: new Date().toISOString(), files: hashes(dest) };
   writeFileSync(join(dest, record), JSON.stringify(meta, null, 2) + "\n");
 }
 
@@ -140,13 +202,13 @@ export function swap(changes: Change[], folder: string, backup: string) {
   }
 }
 
-async function install(root: string, repo: string, build: Build, changes: Change[]) {
+async function install(root: string, repo: string, build: Build, changes: Change[], fits?: Fits) {
   const folder = mkdtempSync(join(root, ".updating-"));
   const source = join(folder, ".source");
   try {
     await run("gh", ["repo", "clone", repo, source, "--", "--depth=1", "--branch", build.tag]);
     if (await run("git", ["-C", source, "rev-parse", "HEAD"]) !== build.sha) throw new UpdateError("The published tag changed.");
-    for (const item of changes) stage(item, source, join(folder, item.plugin.name), build);
+    for (const item of changes) stage(item, source, join(folder, item.plugin.name), build, fits);
     const backups = join(dirname(root), "plugin-backups");
     mkdirSync(backups, { recursive: true, mode: 0o700 });
     swap(changes, folder, mkdtempSync(join(backups, build.tag + "-")));
@@ -155,37 +217,57 @@ async function install(root: string, repo: string, build: Build, changes: Change
   }
 }
 
-export async function plugins(home: string, lookup = published, apply = install, waitToRetry = () => delay(10_000)): Promise<Plan> {
-  const root = join(home, "plugins");
-  const jobs: Job[] = [];
-  const problems: string[] = [];
-  const retries = new Map<string, Plugin[]>();
-  async function check(repo: string, group: Plugin[], canRetry: boolean) {
-    let build: Build;
-    try {
-      build = await lookup(repo);
-    } catch (error) {
-      const { reason, retry } = lookupFailure(error);
-      if (canRetry && retry) retries.set(repo, group);
-      else problems.push(repo + " (" + reason + ")");
-      return;
-    }
-    const changes: Change[] = [];
-    for (const plugin of group) {
-      try {
-        const item = change(plugin, build);
-        if (item) changes.push(item);
-      } catch { problems.push(plugin.name); }
-    }
-    if (changes.length) jobs.push({
-      labels: changes.map(item => item.plugin.name + " " + build.tag),
-      apply: () => apply(root, repo, build, changes),
-    });
-  }
-  for (const [repo, group] of installed(root)) await check(repo, group, true);
-  if (retries.size) {
-    await waitToRetry();
-    for (const [repo, group] of retries) await check(repo, group, false);
-  }
-  return { jobs, problems };
+function clock(time: number) {
+  return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
+
+export function checker(lookup = published, apply = install, waitToRetry = () => delay(10_000), now = Date.now) {
+  let pausedUntil = 0;
+  const paused = () => "GitHub rate limit reached, checking again at " + clock(pausedUntil);
+  return async function plugins(home: string, passe?: Passe): Promise<Plan> {
+    const fits = passe?.settingsProblems?.bind(passe);
+    const root = join(home, "plugins");
+    const jobs: Job[] = [];
+    const problems: string[] = [];
+    const retries = new Map<string, Plugin[]>();
+    async function check(repo: string, group: Plugin[], canRetry: boolean) {
+      if (now() < pausedUntil) {
+        problems.push(repo + " (" + paused() + ")");
+        return;
+      }
+      let build: Build;
+      try {
+        build = await lookup(repo);
+      } catch (error) {
+        const { reason, retry, until } = lookupFailure(error, now());
+        if (until) {
+          pausedUntil = Math.max(pausedUntil, until);
+          problems.push(repo + " (" + paused() + ")");
+        } else if (canRetry && retry) retries.set(repo, group);
+        else problems.push(repo + " (" + reason + ")");
+        return;
+      }
+      const changes: Change[] = [];
+      for (const plugin of group) {
+        try {
+          const item = change(plugin, build);
+          if (item) changes.push(item);
+        } catch (error) {
+          problems.push(error instanceof EditedInPlace ? plugin.name + " (" + error.message + ")" : plugin.name);
+        }
+      }
+      if (changes.length) jobs.push({
+        labels: changes.map(item => item.plugin.name + " " + build.tag),
+        apply: () => apply(root, repo, build, changes, fits),
+      });
+    }
+    for (const [repo, group] of installed(root)) await check(repo, group, true);
+    if (retries.size) {
+      if (now() >= pausedUntil) await waitToRetry();
+      for (const [repo, group] of retries) await check(repo, group, false);
+    }
+    return now() < pausedUntil ? { jobs, problems, retryAt: pausedUntil } : { jobs, problems };
+  };
+}
+
+export const plugins = checker();
