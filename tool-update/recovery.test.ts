@@ -29,7 +29,7 @@ case $mode in
   *) echo "alpha $mode" ;;
 esac
 `, { mode: 0o755 });
-const machine = (name: string) => ({ run: [transport, state, name] });
+const machine = (name: string) => ({ run: [transport, state, name], repos: "~/development/repos", worktrees: "~/development/worktrees" });
 writeFileSync(join(temp, "machines", "plugin.json"), JSON.stringify({ machines: { flaky: machine("flaky"), steady: machine("steady") } }));
 const releaseUrl = "https://releases.example.test/alpha";
 writeFileSync(join(temp, "tool-update", "plugin.json"), JSON.stringify({

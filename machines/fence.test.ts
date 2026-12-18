@@ -18,7 +18,7 @@ mkdirSync(join(view, "work here"), { recursive: true });
 mkdirSync(work, { recursive: true });
 const transport = join(temp, "transport");
 writeFileSync(transport, '#!/bin/sh\nroot=$1; shift; dir=$5; shift 5\ncd "$root$dir" && exec "$@"\n', { mode: 0o755 });
-writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ machines: { box: { files: view, run: [transport, join(temp, "guest")] } } }));
+writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ machines: { box: { files: view, run: [transport, join(temp, "guest")], repos: "~/development/repos", worktrees: "~/development/worktrees" } } }));
 const run = (cwd: string, command: string) => spawnSync(shell, ["-c", command], { cwd, encoding: "utf8", env: { ...process.env, SHELL: "/bin/sh" } });
 try {
   assert.equal(run(temp, "pwd").stdout.trim(), temp);
