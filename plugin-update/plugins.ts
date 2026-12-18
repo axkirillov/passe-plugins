@@ -122,7 +122,11 @@ function hashes(dir: string, base = ""): Record<string, string> {
 }
 
 export class EditedInPlace extends Error {
-  constructor(readonly files: string[]) { super("edited in place: " + files.join(", ")); }
+  files: string[];
+  constructor(files: string[]) {
+    super("edited in place: " + files.join(", "));
+    this.files = files;
+  }
 }
 
 export function editedInPlace(dir: string): string[] {
