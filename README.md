@@ -215,6 +215,38 @@ skill.
   without edits or closing returns to the merge card.
 - **Open PR** (`⌘O`) opens each PR in the browser.
 
+## slack-post
+
+Provides `passe slack-post CHANNEL [THREAD_TS] [--file PATH]`, which reads a Slack draft on stdin,
+the slack-post ask card and the `slack-post` agent skill. The plugin does not talk to Slack itself.
+It runs a Slack CLI that you name in `slack-post/plugin.json`, and posts only when you send the
+draft unchanged.
+
+```json
+{
+  "slack": ["~/bin/slack"],
+  "rules": "Write in the first person. Read the conversation before drafting."
+}
+```
+
+- `slack` is the CLI as an argument array. A leading `~/` means the home folder of the machine that
+  runs it. The CLI must answer `user ID`, `channel ID` and `replies CHANNEL TS --limit 1` with
+  Slack's JSON. It must post the text from stdin with `post CHANNEL [THREAD_TS] [--file PATH]` and
+  print the permalink. It finds its own credentials.
+- `rules` is the drafting guidance that `passe slack-post --rules` prints for sessions. It is empty
+  in the shipped file.
+- Before opening a card, the session's side looks up the channel or person and the parent message.
+  It copies an attached file into the task home, so the host can upload it.
+- The card shows where the message goes, the parent message and the file. The draft is the editable
+  document below it.
+- **Send** (`⌘P`) posts only if the document still holds the draft exactly. The post runs on the
+  host under Activity, and `passe slack-post` prints the permalink. If you edited the draft, nothing
+  is posted and the session gets your edits as a diff.
+- **Cancel** (`⌘Y`) posts nothing. It sends back any edits, or `the user replied with "not sent"`.
+
+The plugin cannot stop a session from running the Slack CLI's own `post`. Deny that command in the
+harness settings.
+
 ## Task cleanup
 
 Install [cleanup](cleanup/README.md) to register disposable resources for automatic, checked retirement on final task completion. The plugin includes the cleanup skill and records outcomes in the task log.
