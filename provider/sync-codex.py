@@ -15,19 +15,32 @@ FIELDS = {
 }
 
 
-def preferences(config):
+INVALID = 3
+
+
+def parsed(text, name):
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"the {name} config.toml is not valid TOML ({error})") from error
+
+
+def preferences(config, name):
     values = {key: config[key] for key in FIELDS if key in config}
-    if not values or any(type(value) is not FIELDS[key] for key, value in values.items()):
-        raise ValueError("Invalid Codex preferences")
+    if not values:
+        raise ValueError(f"the {name} config.toml sets none of {', '.join(FIELDS)}")
+    wrong = [key for key, value in values.items() if type(value) is not FIELDS[key]]
+    if wrong:
+        raise ValueError(f"the {name} config.toml has the wrong type for {', '.join(wrong)}")
     return values
 
 
 def updated_config(source, contents):
-    desired = preferences(tomllib.loads(source))
-    current = tomllib.loads(contents)
+    desired = preferences(parsed(source, "Mac"), "Mac")
+    current = parsed(contents, "guest")
     local = {key: value for key, value in current.items() if key not in FIELDS}
     expected = {**local, **desired}
-    if current == expected and preferences(current) == desired:
+    if current == expected and preferences(current, "guest") == desired:
         return contents
     lines = contents.splitlines(keepends=True)
     for index, line in enumerate(lines):
@@ -39,13 +52,13 @@ def updated_config(source, contents):
     header = "".join(f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in desired.items())
     result = header + "".join(lines)
     if tomllib.loads(result) != expected:
-        raise ValueError("Cannot preserve local Codex settings")
+        raise ValueError("the guest config.toml could not keep its local settings")
     return result
 
 
 def sync(source, target):
     if target.is_symlink() or not target.is_file() or target.samefile(source):
-        raise ValueError("Expected a separate guest file")
+        raise ValueError("the guest config.toml must exist as its own regular file, not a link to the Mac file")
     before = target.read_bytes()
     original = source.read_bytes()
     result = updated_config(original.decode(), before.decode()).encode()
@@ -58,16 +71,20 @@ def sync(source, target):
             output.flush()
             os.fsync(output.fileno())
             if target.is_symlink() or target.read_bytes() != before or source.read_bytes() != original:
-                raise ValueError("Codex settings changed during sync")
+                raise ValueError("a config.toml changed during the sync")
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
     if target.read_bytes() != result:
-        raise ValueError("Could not verify Codex settings")
+        raise ValueError("the guest config.toml could not be verified after writing")
 
 
 if __name__ == "__main__":
     try:
         sync(Path(sys.argv[1]), Path.home() / ".codex" / "config.toml")
-    except (ValueError, OSError):
-        sys.exit("Unable to sync Codex settings")
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        sys.exit(INVALID)
+    except OSError as error:
+        print(f"{error.filename or 'a config.toml'} could not be read or written ({error.strerror})", file=sys.stderr)
+        sys.exit(INVALID)
