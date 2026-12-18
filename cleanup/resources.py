@@ -144,19 +144,52 @@ def trash(p, fallback=None):
     return target
 
 
+def numeric_pad(task, pad):
+    if pad.parent.parent.name != 's' or not re.fullmatch(r'[0-9]+', pad.parent.name):
+        return False
+    for conversation in conversations(task):
+        sid = conversation['sessionId']
+        for name in conversation.get('transcripts', []):
+            path = Path(name)
+            if path.name != sid + '.jsonl' or HOST / '.claude/projects' not in path.parents or not path.is_file():
+                continue
+            with clean_path(path).open('rb') as transcript:
+                for _ in range(64):
+                    line = transcript.readline(1048576)
+                    if not line or not line.endswith(b'\n'):
+                        break
+                    if b'scratchpadDirectory' not in line:
+                        continue
+                    event = json.loads(line)
+                    attachment = event.get('attachment') or {}
+                    if (event.get('type') == 'attachment' and event.get('sessionId') == sid and
+                            not event.get('isSidechain') and attachment.get('type') == 'environment' and
+                            attachment.get('snapshot', {}).get('scratchpadDirectory') == str(pad)):
+                        return True
+    return False
+
+
+def scratch_root(task, p):
+    pad = next((d for d in p.parents if d.name == 'scratchpad'), None)
+    require(pad and len(pad.parents) >= 3, 'missing scratchpad')
+    base = pad.parents[2]
+    roots = {Path('/tmp').resolve(), Path('/tmp/passe-linux').resolve()}
+    if GUEST:
+        roots.add(Path('/private/tmp/passe-linux'))
+    require(base.parent in roots and re.fullmatch(r'claude-[0-9]+', base.name) and base.stat().st_uid == os.getuid()
+            and not (base.stat().st_mode & 0o077), 'not a private Claude scratch root')
+    require((p.parent == pad and any(r['sessionId'] == pad.parent.name for r in conversations(task))) or
+            numeric_pad(task, pad), 'scratchpad is not registered to this task')
+    return base
+
+
 def files(task, cwd, item, apply):
     p = Path(item['path'])
     stamp = own_file(p)
     fallback = None
     if item['kind'] == 'scratch':
         if p.parent not in (task / 'scratch', scratch_dir(task)):
-            require(p.parent.name == 'scratchpad' and any(r['sessionId'] == p.parent.parent.name for r in conversations(task)), 'scratchpad is not registered to this task')
-            base = p.parents[3]
-            roots = {Path('/tmp').resolve(), Path('/tmp/passe-linux').resolve()}
-            if GUEST:
-                roots.add(Path('/private/tmp/passe-linux'))
-            require(base.parent in roots and re.fullmatch(r'claude-[0-9]+', base.name) and base.stat().st_uid == os.getuid() and not (base.stat().st_mode & 0o077), 'not a private Claude scratch root')
-            fallback = base
+            fallback = scratch_root(task, p)
     else:
         require(p.is_relative_to(cwd) and str(p.relative_to(cwd)) in CACHES, 'not a disposable cache in this worktree')
         rel = str(p.relative_to(cwd))
@@ -166,6 +199,7 @@ def files(task, cwd, item, apply):
     unused(p)
     if apply:
         before_change()
+        unused(p)
         require(stamp == apply and own_file(p) == apply, 'file changed since plan')
         return str(trash(p, fallback))
     return stamp
@@ -183,39 +217,11 @@ def creation_history(tree, name):
     return rows
 
 
-def verify_secondary(task, cwd, tree, branch):
-    require(branch, 'secondary checkout requires a branch')
-    if registered_checkout(task, tree, branch):
-        return
-    require(tree.parent == cwd.parent, 'worktree is not registered to this task')
-    claim = log_claim(tree)
-    require(claim.is_file(), 'worktree is not registered to this task')
-    claimed = own_file(claim)[2] // 1_000_000
-    require(claim.read_text().strip() == task.name, 'different task log')
-    require(not any(f.read_text().strip() == recorded(tree) for f in TASKS.glob('*/round/worktree')), 'primary checkout of another task')
-    require(git(tree, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout ==
-            git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout, 'different repositories')
-    ref = local_ref(branch)
-    require(git(tree, 'symbolic-ref', 'HEAD').stdout.strip() == ref, 'checkout branch changed')
-    head = creation_history(tree, 'HEAD')
-    require(not any('\tcheckout: ' in row for row in head), 'secondary checkout changed branches')
-    start = re.fullmatch(r'HEAD@\{(\d+)\}\t([0-9a-f]+)\t', head[-1])
-    require(start, 'missing initial checkout record')
-    created, base = start.groups()
-    initial = f'{ref}@{{{created}}}\t{base}\tbranch: Created from '
-    require(creation_history(tree, ref)[-1].startswith(initial), 'branch and checkout creation do not match')
-    windows = [(r['startedAt'], r['endedAt']) for r in conversations(task)
-               if recorded(cwd) in r.get('worktrees', []) and r.get('endedAt')]
-    created = int(created) * 1000
-    require(created <= claimed and any(a <= created + 999 and created <= b for a, b in windows)
-            and any(a <= claimed <= b for a, b in windows), 'creation or log claim outside task sessions')
-
-
 def inspect_tree(task, cwd, name, branch=None):
     tree = clean_path(Path(name))
     require(tree.parent.parent == TREES, 'outside managed worktrees')
     if tree != cwd:
-        verify_secondary(task, cwd, tree, branch)
+        require(branch and registered_checkout(task, tree, branch), 'missing checkout receipt')
     require(git(tree, 'rev-parse', '--show-toplevel').stdout.strip() == str(tree), 'not a checkout root')
     common = clean_path(Path(git(tree, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.strip()))
     repo = common.parent
@@ -293,6 +299,9 @@ def git_cleanup(task, cwd, item, apply):
     if apply:
         require(apply == [str(admin), tree.stat().st_ino, tip], 'worktree identity changed')
         before_change()
+        require(inode(tree)[1] == apply[1] and git(tree, 'rev-parse', 'HEAD').stdout.strip() == tip, 'checkout changed before move')
+        require(not git(tree, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching', '--ignore-submodules=none').stdout, 'checkout changed before move')
+        unused(tree, directory=True)
         target = trash(tree)
         os.rename(admin, target.parent / 'registration.gitdir')
         if ref:
@@ -313,6 +322,7 @@ def docker_container(task, cwd, item, apply):
     if apply:
         require(fields == apply, 'container state changed since plan')
         before_change()
+        require(invoke(docker + ['container', 'inspect', '--format', template, ident]).stdout.strip().split() == fields, 'container changed before stop')
         if fields[4] == 'running':
             invoke(docker + ['container', 'stop', ident])
         invoke(docker + ['container', 'rm', ident])
@@ -356,8 +366,9 @@ def port_forward(task, cwd, item, apply):
     require(sockets and all(s in {'127.0.0.1:' + str(port), '[::1]:' + str(port)} for s in sockets), 'not a private single-port listener')
     no_clients(port)
     if apply:
-        require(field('lstart') == item['started_at'], 'forward was replaced')
         before_change()
+        require(field('lstart') == item['started_at'], 'forward was replaced')
+        no_clients(port)
         os.kill(pid, signal.SIGTERM)
         for _ in range(40):
             if invoke(['ps', '-p', str(pid), '-o', 'lstart='], codes=(0, 1)).stdout.strip() != item['started_at']:
@@ -387,8 +398,9 @@ def tunnel(task, cwd, item, apply):
         require('kubectl' in command and state['rds_host'] in command and str(port) in command, 'not the recorded kubectl tunnel')
         no_clients(port)
         if apply:
-            require(process('lstart') == state['proc_start'] and os.getpgid(pid) == pid, 'tunnel changed')
             before_change()
+            require(process('lstart') == state['proc_start'] and os.getpgid(pid) == pid, 'tunnel changed')
+            no_clients(port)
             os.killpg(pid, signal.SIGTERM)
             for _ in range(40):
                 try:
@@ -652,11 +664,15 @@ def released(task, event):
     require(json_file(ticket(task)) == event, 'completion changed')
     primary_path = recorded(primary(task))
     found = False
-    for folder in clean_path(TASKS.parent / 'sessions').iterdir():
+    sessions = clean_path(TASKS.parent / 'sessions')
+    epoch = sessions.stat().st_mtime_ns
+    for folder in sessions.iterdir():
         if not folder.is_dir() or folder.name.startswith('.'):
             continue
         file = folder / 'record.json'
         if not file.is_file():
+            if folder.name[:8].isdigit():
+                return False
             continue
         r = json_file(file)
         if r.get('task') != task.name and r['run'].get('worktree') != primary_path:
@@ -669,7 +685,7 @@ def released(task, event):
         parked = json_file(path)
         if parked.get('task') == task.name or parked.get('cwd') == primary_path:
             return False
-    return found
+    return found and sessions.stat().st_mtime_ns == epoch and json_file(ticket(task)) == event
 
 
 def before_change():
@@ -696,6 +712,8 @@ def prepared(task, cwd, entry):
         require(entry.get('created') and registered_checkout(task, Path(item['tree']), item['branch']), 'missing checkout receipt')
         if not entry.get('pinned'):
             item['tip'] = git(Path(item['tree']), 'rev-parse', 'HEAD').stdout.strip()
+            require(git(Path(item['tree']), 'merge-base', '--is-ancestor', item['tip'], 'refs/remotes/origin/HEAD', codes=(0, 1)).returncode == 0,
+                    'unmerged tip without a pinned merge')
     if item['kind'] == 'branch':
         require(item['tree'] == str(cwd), 'primary checkout changed')
         repo = clean_path(Path(entry['repo']))
@@ -808,6 +826,8 @@ def process(task, event, data, save):
                 entry.pop('reason', None)
                 save()
                 entry['result'] = check(task, cwd, entry, entry['plan'])
+            elif entry['item']['kind'] in {'port-forward', 'tunnel'} and 'result' not in entry:
+                raise Refused('interrupted process shutdown, no replay')
             verify(entry)
             entry['state'] = 'verified'
         except Exception as error:

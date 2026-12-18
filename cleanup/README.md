@@ -10,7 +10,7 @@ Each `passe cleanup register` argument is one JSON object with `kind` and the fi
 
 | Kind | Fields | Restrictions |
 |---|---|---|
-| scratch | path | Single closed regular file directly under task scratch or a registered private Claude scratchpad. Prefer `passe cleanup scratch NAME` for new files. |
+| scratch | path | Single closed regular file directly under task scratch or a registered private Claude scratchpad. Numeric scratchpads require a matching environment attachment and allow individual nested files. Prefer `passe cleanup scratch NAME` for new files. |
 | cache | path | Exact ignored, untracked PHP tool cache in the primary checkout. |
 | branch | tree, branch, tip, optional squash | Primary checkout path, local branch, full merged head and optional full squash commit. Requires checkout history and an unchecked-out ref. |
 | container | id | Full local Docker ID with both creation labels, no mounts or restart policy. |

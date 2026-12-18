@@ -206,7 +206,10 @@ class SecondaryCheckout(TaskFixture):
         self.git('worktree', 'add', '-b', 'feat/primary', str(self.cwd))
         self.tree = self.cwd.parent / 'secondary'
         self.branch = 'feat/second'
-        self.git('worktree', 'add', '-b', self.branch, str(self.tree))
+        session = self.task.parent.parent / 'sessions/creator/record.json'
+        session.parent.mkdir(parents=True)
+        c.write_json(session, dict(id='creator', task='a', state='ended', run=dict(worktree=str(self.cwd))))
+        c.checkout(self.task, 'creator', str(self.repo), 'secondary', self.branch, self.git('rev-parse', 'HEAD'))
         (self.tree / 'change').write_text('shipped')
         self.git('-C', str(self.tree), 'add', 'change')
         self.git('-C', str(self.tree), 'commit', '-m', 'change')
@@ -221,13 +224,7 @@ class SecondaryCheckout(TaskFixture):
         self.claim = c.log_claim(self.tree)
         self.claim.parent.mkdir()
         self.claim.write_text(self.task.name)
-        self.when = self.claim.stat().st_mtime_ns // 1_000_000
-        self.record = self.task / 'conversations/claude/session.json'
-        self.record.parent.mkdir(parents=True)
-        self.record.write_text(json.dumps(dict(taskId=self.task.name, sessionId='session', worktrees=[str(self.cwd)],
-                                               startedAt=self.when - 60000, endedAt=self.when + 1000)))
-        for folder in ('sessions', 'parked'):
-            (self.task.parent.parent / folder).mkdir()
+        (self.task.parent.parent / 'parked').mkdir()
         self.item = dict(kind='worktree-branch', tree=str(self.tree), branch=self.branch,
                          tip=self.git('rev-parse', self.branch), squash=self.squash)
         self.inventory([self.item])
@@ -264,8 +261,8 @@ class SecondaryCheckout(TaskFixture):
         with self.assertRaisesRegex(c.Refused, 'different task'):
             self.plan()
         self.claim.write_text(self.task.name)
-        os.utime(self.claim, (1, 1))
-        with self.assertRaisesRegex(c.Refused, 'outside task sessions'):
+        c.receipt(self.task, self.tree).unlink()
+        with self.assertRaisesRegex(c.Refused, 'missing checkout receipt'):
             self.plan()
 
     def test_another_primary_checkout(self):
@@ -363,7 +360,7 @@ class Lifecycle(TaskFixture):
         c.finish('a')
         self.assertEqual(self.outcomes(), ['verified', 'verified'])
 
-    def test_created_cross_repository_checkout(self):
+    def cross_repository_checkout(self):
         repo = self.home / 'development/repos/org/other'
         repo.mkdir(parents=True)
         self.patch('REPOS', repo.parent.parent)
@@ -380,10 +377,44 @@ class Lifecycle(TaskFixture):
         tree = Path(created['resource']['tree'])
         c.register('live', ['pin', created['id'], base])
         self.queue()
+        return tree
+
+    def test_unsaved_cross_repository_checkout(self):
+        tree = self.cross_repository_checkout()
         (tree / 'unsaved').touch()
         c.finish('a')
         self.assertEqual(self.outcomes(), ['retained'])
         self.assertTrue((tree / 'unsaved').exists())
+
+    def test_clean_cross_repository_checkout(self):
+        tree = self.cross_repository_checkout()
+        c.finish('a')
+        self.assertEqual(self.outcomes(), ['verified'])
+        self.assertFalse(tree.exists())
+
+    def test_parked_record_blocks_disposal(self):
+        f = self.allocate('waiting')
+        self.queue()
+        c.write_json(self.task.parent.parent / 'parked/a.json', dict(task='a', cwd=str(self.cwd)))
+        c.finish('a')
+        self.assertTrue(f.exists())
+        self.assertTrue(c.ticket(self.task).exists())
+
+    def test_numeric_pad_uses_environment_record(self):
+        self.patch('HOST', self.home)
+        pad = self.home / 's/1234/scratchpad'
+        transcript = self.home / '.claude/projects/name/session.jsonl'
+        transcript.parent.mkdir(parents=True)
+        record = self.task / 'conversations/claude/session.json'
+        record.parent.mkdir(parents=True)
+        c.write_json(record, dict(taskId='a', sessionId='session', transcripts=[str(transcript)]))
+        event = dict(type='user', sessionId='session', attachment=dict(type='environment', snapshot=dict(scratchpadDirectory=str(pad))))
+        transcript.write_text(json.dumps(event) + '\n')
+        self.assertFalse(c.numeric_pad(self.task, pad))
+        event['type'] = 'attachment'
+        transcript.write_text(json.dumps(event) + '\n')
+        self.assertTrue(c.numeric_pad(self.task, pad))
+        self.assertFalse(c.numeric_pad(self.task, self.home / 's/4567/scratchpad'))
 
     def test_no_legacy_adoption(self):
         self.inventory([{'kind': 'scratch', 'path': str(self.art / 'evidence')}])

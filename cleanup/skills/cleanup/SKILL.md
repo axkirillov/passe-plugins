@@ -9,7 +9,7 @@ Run `passe cleanup` in the primary Passe checkout on the owning machine. Registe
 
 ## At creation
 
-- Use `passe cleanup scratch NAME` to reserve a new private file. Write to the returned resource path in place. Use a simple unique filename. Keep deliverables and evidence under task artifacts. For harness scratchpads with opaque numeric names use the reserved file instead of guessing a session ID.
+- Use `passe cleanup scratch NAME` to reserve a new private file. Write to the returned resource path in place. Use a simple unique filename. Keep deliverables and evidence under task artifacts. For existing numeric Claude scratchpads the plugin verifies the exact environment attachment from a registered session. Never infer ownership from a directory name.
 - Create each secondary checkout through `passe cleanup checkout ABSOLUTE_REPOSITORY LEAF BRANCH FULL_BASE_COMMIT`. This creates and registers a new branch and checkout, including in another managed repository. Save the returned id. Use a feature, fix or other supported development branch. Keep the primary checkout under Passe's normal archive lifecycle.
 - For Docker and Kubernetes get the task label with `passe cleanup owner` before creation. Set both `cleanup.passe.dev/task=<owner>` and `cleanup.passe.dev/disposable=true` when creating the resource. Use unique Kubernetes names starting with `pc-<owner>-`. Prefer Job TTL. Keep script ConfigMaps immutable and owned solely by their Job. Never adopt or relabel resources.
 - Register a single exact JSON object with `passe cleanup register '<JSON>'`. The plugin README lists all fields. Use full Docker IDs, exact Kubernetes UIDs and process start times. Register scratch copies and ignored cache files after the last write. Never include secret values.
