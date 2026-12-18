@@ -26,6 +26,8 @@ Activity checks at startup and every 15 minutes. If a machine version check fail
 
 ### Plugin releases
 
+When a GitHub request fails, Activity finishes checking the other repositories, waits ten seconds once and retries failed lookups. Rate limits, access errors, a missing `gh` and invalid releases skip the immediate retry. Activity shows the reason and checks again on its usual 15-minute schedule.
+
 After both the test suite and the Codex contract pass on main, GitHub Actions publishes a [release](https://github.com/axkirillov/passe-plugins/releases/latest) named `build-<seven commit characters>` with a source bundle. The updater uses Git and an authenticated `gh` to check GitHub installations from repositories that publish this way, including Passe. Local installations and other Git hosts are skipped. The manual `passe plugin update` command still follows the installation source directly.
 
 The updater compares files with the release tree, checks out the matching tag, verifies its full commit and validates the files before replacing changed plugins together per repository. It preserves installed `plugin.json` settings. Other local changes are replaced, including files removed upstream. Previous directories remain under `~/.task/plugin-backups/`. Edits during an update stop the swap and a failure rolls back that repository.

@@ -60,6 +60,50 @@ writeFileSync(join(source, self.subpath, "index.ts"), "wrong");
 assert.throws(() => stage(changes[1], source, join(stageDir(), "bad"), build), /mismatch/);
 writeFileSync(join(self.dir, "index.ts"), "old");
 
+const recovery = stageDir();
+for (const name of ["another", "plugin-update"]) {
+  const dir = join(recovery, "plugins", name);
+  cpSync(join(root, name), dir, { recursive: true });
+  writeFileSync(join(dir, ".passe-plugin.json"), JSON.stringify({
+    kind: "git", source: "https://github.com/owner/" + name, subpath: "plugins/" + name,
+  }));
+}
+const reads: string[] = [];
+let waits = 0;
+const wait = async () => { waits++; };
+const recovered = await plugins(recovery, async project => {
+  reads.push(project);
+  if (reads.length === 1) throw new Error("private output");
+  return build;
+}, undefined, wait);
+assert.deepEqual(reads, ["owner/another", "owner/plugin-update", "owner/another"]);
+assert.equal(waits, 1);
+assert.deepEqual(recovered.problems, []);
+assert.deepEqual(recovered.jobs.flatMap(job => job.labels), ["plugin-update build-1111111"]);
+
+reads.length = waits = 0;
+const failed = await plugins(recovery, async project => {
+  reads.push(project);
+  throw { killed: true, stderr: "private output" };
+}, undefined, wait);
+assert.equal(waits, 1);
+assert.deepEqual(reads, ["owner/another", "owner/plugin-update", "owner/another", "owner/plugin-update"]);
+assert.deepEqual(failed.problems, ["owner/another (GitHub request timed out)", "owner/plugin-update (GitHub request timed out)"]);
+
+for (const [failure, reason] of [
+  [{ stderr: "gh: API rate limit exceeded for private account (HTTP 403)" }, "GitHub rate limit reached"],
+  [{ stderr: "private output (HTTP 429)" }, "GitHub rate limit reached"],
+  [{ stderr: "private output (HTTP 401)" }, "gh sign-in required"],
+  [{ code: "ENOENT" }, "gh not found"],
+] as const) {
+  const partial = await plugins(recovery, async project => {
+    if (project === "owner/another") throw failure;
+    return build;
+  }, undefined, async () => assert.fail("unexpected retry"));
+  assert.deepEqual(partial.problems, ["owner/another (" + reason + ")"]);
+  assert.deepEqual(partial.jobs.flatMap(job => job.labels), ["plugin-update build-1111111"]);
+}
+
 const calls: string[] = [];
 const cards: any[] = [];
 const api = { taskHome: home, post: (card: any) => cards.push(card) };

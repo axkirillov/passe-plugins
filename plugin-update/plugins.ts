@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { UpdateError, type Job, type Plan } from "./batch.ts";
 
@@ -34,13 +35,28 @@ export function installed(root: string) {
   return groups;
 }
 
+class InvalidBuild extends Error {}
+
+function lookupFailure(error: unknown) {
+  if (error instanceof InvalidBuild) return { reason: error.message };
+  if (error instanceof SyntaxError) return { reason: "invalid GitHub response" };
+  const { code, killed, stderr } = (error ?? {}) as { code?: string; killed?: boolean; stderr?: string };
+  if (code === "ENOENT") return { reason: "gh not found" };
+  if (killed) return { reason: "GitHub request timed out", retry: true };
+  if (/rate limit|HTTP 429/i.test(stderr ?? "")) return { reason: "GitHub rate limit reached" };
+  if (/HTTP 401|gh auth login/i.test(stderr ?? "")) return { reason: "gh sign-in required" };
+  if (/HTTP 403/i.test(stderr ?? "")) return { reason: "GitHub access denied" };
+  if (/HTTP 404/i.test(stderr ?? "")) return { reason: "release or tree unavailable" };
+  return { reason: "GitHub request failed", retry: true };
+}
+
 export async function published(repo: string): Promise<Build> {
   const api = async (path: string) => JSON.parse(await run("gh", ["api", "repos/" + repo + "/" + path]));
   const release = await api("releases/latest");
   const { tag_name: tag, target_commitish: sha } = release;
-  if (release.prerelease || release.draft || !/^[a-f0-9]{40}$/.test(sha) || tag !== "build-" + sha.slice(0, 7)) throw new Error("Unrecognized build.");
+  if (release.prerelease || release.draft || !/^[a-f0-9]{40}$/.test(sha) || tag !== "build-" + sha.slice(0, 7)) throw new InvalidBuild("unrecognized build");
   const tree = await api("git/trees/" + sha + "?recursive=1");
-  if (tree.truncated || !Array.isArray(tree.tree)) throw new Error("Incomplete tree.");
+  if (tree.truncated || !Array.isArray(tree.tree)) throw new InvalidBuild("incomplete release tree");
   return { tag, sha, files: tree.tree };
 }
 
@@ -139,25 +155,37 @@ async function install(root: string, repo: string, build: Build, changes: Change
   }
 }
 
-export async function plugins(home: string, lookup = published, apply = install): Promise<Plan> {
+export async function plugins(home: string, lookup = published, apply = install, waitToRetry = () => delay(10_000)): Promise<Plan> {
   const root = join(home, "plugins");
   const jobs: Job[] = [];
   const problems: string[] = [];
-  for (const [repo, group] of installed(root)) {
+  const retries = new Map<string, Plugin[]>();
+  async function check(repo: string, group: Plugin[], canRetry: boolean) {
+    let build: Build;
     try {
-      const build = await lookup(repo);
-      const changes: Change[] = [];
-      for (const plugin of group) {
-        try {
-          const item = change(plugin, build);
-          if (item) changes.push(item);
-        } catch { problems.push(plugin.name); }
-      }
-      if (changes.length) jobs.push({
-        labels: changes.map(item => item.plugin.name + " " + build.tag),
-        apply: () => apply(root, repo, build, changes),
-      });
-    } catch { problems.push(repo); }
+      build = await lookup(repo);
+    } catch (error) {
+      const { reason, retry } = lookupFailure(error);
+      if (canRetry && retry) retries.set(repo, group);
+      else problems.push(repo + " (" + reason + ")");
+      return;
+    }
+    const changes: Change[] = [];
+    for (const plugin of group) {
+      try {
+        const item = change(plugin, build);
+        if (item) changes.push(item);
+      } catch { problems.push(plugin.name); }
+    }
+    if (changes.length) jobs.push({
+      labels: changes.map(item => item.plugin.name + " " + build.tag),
+      apply: () => apply(root, repo, build, changes),
+    });
+  }
+  for (const [repo, group] of installed(root)) await check(repo, group, true);
+  if (retries.size) {
+    await waitToRetry();
+    for (const [repo, group] of retries) await check(repo, group, false);
   }
   return { jobs, problems };
 }
