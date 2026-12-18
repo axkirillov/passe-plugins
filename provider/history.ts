@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export type Launch = {
-  plugin: string; role: "session" | "expo" | "editor"; interactive: boolean; model?: string; effort?: string;
+  plugin: string; role: "session" | "expo"; interactive: boolean; model?: string; effort?: string;
   sessionId?: string; transcript?: string; message?: string; relay?: string;
   agentDir: string; sessionsDir: string; taskHome: string;
   selection: { driver: string; terminal?: boolean | string[]; reviewedWorkspace?: { networkAccess: boolean; writableRoots: string[] }; skills: string[]; instructions: string[]; checks: string[] };
@@ -12,8 +12,7 @@ export type Launch = {
 
 export function history(o: Launch) {
   const file = o.transcript ?? join(o.sessionsDir, "passe", `${Date.now()}_${randomUUID()}.jsonl`);
-  const persistent = o.role !== "editor";
-  const lines = persistent && existsSync(file) ? readFileSync(file, "utf8").trimEnd().split("\n") : [];
+  const lines = existsSync(file) ? readFileSync(file, "utf8").trimEnd().split("\n") : [];
   const header = lines.length ? JSON.parse(lines[0]!) : undefined;
   if (lines.length && ((header?.passeProvider !== o.plugin && !(o.plugin === "codex" && header?.passeProvider === "provider")) || header?.driver !== "codex" || header?.role !== o.role || typeof header?.threadId !== "string" || !header.threadId || !header.id)) throw new Error("Not a resumable Passe Codex session.");
   const id = header?.id ?? o.sessionId ?? randomUUID();
@@ -27,7 +26,6 @@ export function history(o: Launch) {
   }
   let parentId = lines.length > 1 ? JSON.parse(lines.at(-1)!).id : null;
   const entry = (value: object) => {
-    if (!persistent) return;
     const key = randomUUID();
     appendFileSync(file, JSON.stringify({ id: key, parentId, timestamp: new Date().toISOString(), ...value }) + "\n");
     parentId = key;
@@ -37,7 +35,6 @@ export function history(o: Launch) {
   }
   function start(threadId: string) {
     if (header && header.threadId !== threadId) throw new Error("Codex resumed a different thread.");
-    if (!persistent) return;
     if (!header) {
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
       writeFileSync(file, JSON.stringify({ type: "session", version: 3, id, timestamp: new Date().toISOString(), cwd: process.cwd(),
@@ -50,7 +47,6 @@ export function history(o: Launch) {
 }
 
 export async function reporter(o: Launch, session: ReturnType<typeof history>) {
-  if (o.role === "editor") return () => {};
   const { writeReport } = await import(pathToFileURL(join(o.agentDir, "hooks/session-report.mjs")).href);
   const state = process.env.PASSE_STATE_DIR ?? process.env.PASSE_PI_STATE_DIR;
   if (!state) throw new Error("Passe session state directory is missing.");

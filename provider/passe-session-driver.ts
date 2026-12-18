@@ -17,20 +17,18 @@ async function main(o: Launch) {
   const report = await reporter(o, session);
   const hold = join(process.env.PASSE_STATE_DIR || process.env.PASSE_PI_STATE_DIR || o.taskHome, `relay-${randomUUID()}.hold`);
   const server = new Server(serverArgs(o.role), { ...process.env, PASSE_PROVIDER_AGENT: o.agentDir, PASSE_PROVIDER_HOLD: hold });
-  const editor = o.role === "editor";
   const queue: string[] = [];
   const actions = new Actions(o, server, roots, hold, enqueue);
   const running = new Map<string, number>();
   let sequence = 0;
   function progress(text: string) {
-    if (!ui && o.interactive && !editor) process.stdout.write(text + "\n");
+    if (!ui && o.interactive) process.stdout.write(text + "\n");
   }
   let threadId: string | undefined;
   let turnId: string | undefined;
   let busy = false;
   let opened = false;
   let ended = false;
-  let last = "";
   let raw = false;
 
   function finish(error?: Error) {
@@ -85,7 +83,6 @@ async function main(o: Launch) {
     }
     busy = true;
     progress("Working…");
-    last = "";
     if (o.role !== "session") session.message("user", [{ type: "text", text }]);
     state();
     void server.call("turn/start", { threadId, input: input(text), effort: session.effort })
@@ -140,9 +137,8 @@ async function main(o: Launch) {
         state();
       }
       if (type === "agentMessage" && text) {
-        last = text;
         session.message("assistant", [{ type: "text", text }], { stopReason: "stop" });
-        if (!ui && !editor) process.stdout.write(text + "\n");
+        if (!ui) process.stdout.write(text + "\n");
       }
     }
     if (method === "turn/completed" && p.turn.id === turnId) {
@@ -155,7 +151,6 @@ async function main(o: Launch) {
         if (!o.interactive || o.role === "expo") return finish(new Error(reason));
         if (!ui) process.stderr.write(reason + "\n");
       }
-      if (editor) process.stdout.write(last + "\n");
       pump();
     }
   };
