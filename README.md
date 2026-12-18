@@ -214,3 +214,7 @@ skill.
   accepting the diff closes the merge card and sends the diff edits back to `passe merge`; accepting
   without edits or closing returns to the merge card.
 - **Open PR** (`⌘O`) opens each PR in the browser.
+
+## Task cleanup
+
+Install [cleanup](cleanup/README.md) to register disposable resources for automatic, checked retirement on final task completion. The plugin includes the cleanup skill and records outcomes in the task log.

@@ -1,0 +1,5 @@
+{
+  "name": "cleanup",
+  "version": "1.0.0",
+  "description": "Register disposable resources and retire them when their Passe task ends."
+}
