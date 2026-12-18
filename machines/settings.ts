@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 
 export type Machine = { name: string; run: string[]; files?: string; shared: string[]; env: Record<string, string>; repos: string; worktrees: string; prompt?: string; link?: string[]; launch?: string[] };
 export type Route = { pattern: string; machine: string };
-type Settings = { machines: Machine[]; route: Route[] };
+export type Local = { repos: string; worktrees: string };
+type Settings = { machines: Machine[]; route: Route[]; local?: Local };
 
 export const settingsFile = fileURLToPath(new URL("./plugin.json", import.meta.url));
 let cache: { version: string; settings: Settings } | undefined;
@@ -23,9 +24,8 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function folder(value: unknown, name: string, fallback: string): string {
-  if (value === undefined) return fallback;
-  if (typeof value !== "string" || !/^(\/|~\/)[^\0]*[^/]$/.test(value) || value.split("/").includes("..")) throw new Error(`${name} must be a folder on the machine, starting with / or ~/.`);
+function folder(value: unknown, name: string): string {
+  if (typeof value !== "string" || !/^(\/|~\/)[^\0]*[^/]$/.test(value) || value.split("/").includes("..")) throw new Error(`${name} must be a folder, starting with / or ~/.`);
   return value;
 }
 
@@ -45,7 +45,7 @@ function machineOf(name: string, value: unknown): Machine {
   return {
     name, run: value.run, ...(value.files !== undefined && { files: value.files }),
     shared: (value.shared as string[] | undefined) ?? [], env: (value.env as Record<string, string> | undefined) ?? {},
-    repos: folder(value.repos, `${at}.repos`, "~/development/repos"), worktrees: folder(value.worktrees, `${at}.worktrees`, "~/development/worktrees"),
+    repos: folder(value.repos, `${at}.repos`), worktrees: folder(value.worktrees, `${at}.worktrees`),
     ...(value.prompt !== undefined && { prompt: value.prompt }),
     ...(value.link !== undefined && { link: value.link as string[] }),
     ...(value.launch !== undefined && { launch: value.launch as string[] }),
@@ -54,15 +54,22 @@ function machineOf(name: string, value: unknown): Machine {
 
 export function parseSettings(value: unknown): Settings {
   if (!record(value)) throw new Error("expected an object.");
-  const odd = Object.keys(value).find(key => key !== "machines" && key !== "route");
+  const odd = Object.keys(value).find(key => !["machines", "route", "local"].includes(key));
   if (odd) throw new Error(`unknown field ${odd}.`);
   if (value.machines !== undefined && !record(value.machines)) throw new Error("machines must be an object of machines by name.");
   const machines = Object.entries(value.machines ?? {}).map(([name, entry]) => machineOf(name, entry));
   if (value.route !== undefined && !record(value.route)) throw new Error("route must be an object of machine names by repository pattern.");
   const route = Object.entries(value.route ?? {}).map(([pattern, machine]) => {
-    if (!/^[^/\0]+(\/[^/\0]+)*$/.test(pattern)) throw new Error(`route: ${pattern} must be a repository's path under ~/development/repos, where * matches within one part.`);
+    if (!/^[^/\0]+(\/[^/\0]+)*$/.test(pattern)) throw new Error(`route: ${pattern} must be a repository's path under local.repos, where * matches within one part.`);
     if (typeof machine !== "string" || !machines.some(one => one.name === machine)) throw new Error(`route.${pattern} must name a machine under machines.`);
     return { pattern, machine };
   });
-  return { machines, route };
+  return { machines, route, ...(value.local !== undefined && { local: localOf(value.local) }) };
+}
+
+function localOf(value: unknown): Local {
+  if (!record(value)) throw new Error("local must be an object with repos and worktrees.");
+  const odd = Object.keys(value).find(key => key !== "repos" && key !== "worktrees");
+  if (odd) throw new Error(`unknown field local.${odd}.`);
+  return { repos: folder(value.repos, "local.repos"), worktrees: folder(value.worktrees, "local.worktrees") };
 }

@@ -48,12 +48,13 @@ try {
   assert.equal(fallbackModel(home), "wizard");
   const start = fixStart([report], home, plugin, at);
   assert.deepEqual(start, { request: fixRequest([report], "Be careful."), worktree: "fix-cleanup-failed-1020-090507", repo: "~/r", model: "wizard" });
-  writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ model: "sol" }));
+  writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ model: "sol", repo: "~/r" }));
   assert.equal(fixStart([report], home, plugin, at).model, "sol", "the plugin's own model wins over defaults.fixer");
-  assert.equal(fixStart([report], home, plugin, at).repo, undefined);
+  writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ model: "sol" }));
+  assert.throws(() => settingsOf(plugin), /needs repo/);
   writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ hook: "fix" }));
   assert.throws(() => settingsOf(plugin), /does not take hook/);
-  writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ model: 3 }));
+  writeFileSync(join(plugin, "plugin.json"), JSON.stringify({ model: 3, repo: "~/r" }));
   assert.throws(() => settingsOf(plugin), /model must be a non-empty string/);
   console.log("ok plugin.json names the model and repo, with defaults.fixer in models.json as the fallback");
 

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { parseSettings } from "./settings.ts";
 
-const box = { run: ["orb", "-m", "box"], files: "~/OrbStack/box", prompt: "Run project commands in this VM." };
+const box = { run: ["orb", "-m", "box"], files: "~/OrbStack/box", prompt: "Run project commands in this VM.", repos: "~/code", worktrees: "/srv/trees" };
 assert.deepEqual(parseSettings({}), { machines: [], route: [] });
 assert.deepEqual(parseSettings({ machines: { box }, route: { "org/*": "box" } }), {
-  machines: [{ name: "box", ...box, env: {}, shared: [], repos: "~/development/repos", worktrees: "~/development/worktrees" }],
+  machines: [{ name: "box", ...box, env: {}, shared: [] }],
   route: [{ pattern: "org/*", machine: "box" }],
 });
+assert.deepEqual(parseSettings({ local: { repos: "~/code", worktrees: "~/trees" } }).local, { repos: "~/code", worktrees: "~/trees" });
 assert.deepEqual(parseSettings({ machines: { box: { ...box, link: ["AGENTS.md", ".claude/skills/*"] } } }).machines[0]!.link, ["AGENTS.md", ".claude/skills/*"]);
 assert.deepEqual(parseSettings({ machines: { box: { ...box, launch: ["/usr/local/bin/sandbox", "--"] } } }).machines[0]!.launch, ["/usr/local/bin/sandbox", "--"]);
 for (const [invalid, why] of [
@@ -18,6 +19,12 @@ for (const [invalid, why] of [
   [{ machines: { box: { ...box, files: "relative" } } }, /machines.box.files/],
   [{ machines: { box: { ...box, shared: ["relative"] } } }, /machines.box.shared/],
   [{ machines: { box: { ...box, repos: "relative" } } }, /machines.box.repos/],
+  [{ machines: { box: { ...box, repos: undefined } } }, /machines.box.repos/],
+  [{ machines: { box: { ...box, worktrees: undefined } } }, /machines.box.worktrees/],
+  [{ local: { repos: "~/code" } }, /local.worktrees/],
+  [{ local: { repos: "code", worktrees: "~/trees" } }, /local.repos/],
+  [{ local: { repos: "~/code", worktrees: "~/trees", scratch: "~/s" } }, /unknown field local.scratch/],
+  [{ local: "~/code" }, /local must be an object/],
   [{ machines: { box: { ...box, worktrees: "~/a/../b" } } }, /machines.box.worktrees/],
   [{ machines: { box: { ...box, env: { "a b": "1" } } } }, /machines.box.env/],
   [{ machines: { box: { ...box, env: { A: 1 } } } }, /machines.box.env/],
