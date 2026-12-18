@@ -239,7 +239,7 @@ draft unchanged.
   It copies an attached file into the task home, so the host can upload it.
 - The card shows where the message goes, the parent message and the file. The draft is the editable
   document below it.
-- **Send** (`⌘D`) posts only if the document still holds the draft exactly. The post runs on the
+- **Send** (`⌘S`) posts only if the document still holds the draft exactly. The post runs on the
   host under Activity, and `passe slack-post` prints the permalink. If you edited the draft, nothing
   is posted and the session gets your edits as a diff.
 - **Cancel** (`⌘Y`) posts nothing. It sends back any edits, or `the user replied with "not sent"`.
