@@ -212,9 +212,11 @@ skill.
   session's worktree under Activity, verifies GitHub merged every PR, and returns the result to the
   waiting `passe merge` call.
 - **Not yet** (`⌘Y`) sends the card document back with any inline edits, or `the user replied with "not yet"`.
-- **Diff** (`⌘D`) runs `gh pr diff` and opens the patch in an editable relay document. Editing and
+- **Diff** (`⌘D`) runs `gh pr diff` and hands the patch to the installed diff review plugin
+  (`passe plugin install axkirillov/passe/plugins/diff-review` does it with relay). Editing and
   accepting the diff closes the merge card and sends the diff edits back to `passe merge`; accepting
-  without edits or closing returns to the merge card.
+  without edits or closing returns to the merge card. Without a diff review plugin there is no
+  Diff button.
 - **Open PR** (`⌘O`) opens each PR in the browser.
 - The letters come from `keys` in `merge/plugin.json`, which maps each button ID (`merge`,
   `not-yet`, `diff`, `open`) to a letter. A button without an entry has no letter.

@@ -18,7 +18,7 @@ import {
   readPrDiffs,
   runMerge,
   type AskCardContext,
-  type AskCardRelayResult,
+  type DiffReviewResult,
   type AskCardRunResult,
   type MergePr,
   type PluginCliApi,
@@ -133,6 +133,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   assert.equal(ready.subtitle, `gh pr merge ${pr7.url} ${pr8.url}`);
   assert.equal(ready.buttons.find((b) => b.id === "open")?.label, "Open PRs");
   assert.equal(ready.buttons.find((b) => b.id === "merge")?.disabled, false);
+  assert.deepEqual(mergeFace("reading", undefined, { canDiff: false }).buttons.map((b) => b.id), ["merge", "not-yet", "open"], "no diff button without a diff review plugin");
   assert.deepEqual(mergePrUrls({ ok: true, prs: [pr7, pr8] }), [pr7.url, pr8.url]);
 }
 
@@ -157,7 +158,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   const replies: string[] = [];
   let declined = 0;
   let completedRun: (() => Promise<AskCardRunResult>) | undefined;
-  let relayOutcome: AskCardRelayResult = { edited: false };
+  let relayOutcome: DiffReviewResult = { edited: false };
 
   const ctx: AskCardContext = {
     sessionId: "sid-1",
@@ -175,7 +176,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
       return { ok: true };
     },
     openUrl: (url) => openedUrls.push(url),
-    openRelay: async (options) => {
+    reviewDiff: async (options) => {
       relays.push(options);
       return relayOutcome;
     },
@@ -223,6 +224,12 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   relayOutcome = { edited: true, diff: "@@ -1 +1 @@\n-old\n+please fix\n" };
   assert.deepEqual(await card.press("diff"), { ok: true });
   assert.deepEqual(replies, ["@@ -1 +1 @@\n-old\n+please fix\n"]);
+
+  const { reviewDiff: _reviewDiff, ...withoutReview } = ctx;
+  const plain = openMergeCard(withoutReview, { runGh, runShell, merging: new Set() });
+  assert.equal(plain.face().buttons.some((b) => b.id === "diff"), false);
+  assert.deepEqual(await plain.press("diff"), { ok: false, why: "No installed plugin reviews diffs." });
+  plain.dispose?.();
 
   assert.deepEqual(await card.press("not-yet"), { ok: true });
   assert.equal(declined, 1);
