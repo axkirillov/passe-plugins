@@ -1,1 +1,8 @@
-{ "slack": [], "rules": "" }
+{
+  "slack": [],
+  "rules": "",
+  "keys": {
+    "send": "s",
+    "cancel": "y"
+  }
+}

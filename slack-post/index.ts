@@ -169,8 +169,8 @@ export function slackPostFace(draft: Draft, trouble?: string): AskCardFace {
     heading: `${draft.thread ? "Reply in thread" : "New message"} · ${draft.where}`,
     ...(notes.length && { subtitle: notes.join(" · ") }),
     buttons: [
-      { id: "send", label: "Send", key: "s", tone: "primary" },
-      { id: "cancel", label: "Cancel", key: "y" },
+      { id: "send", label: "Send", tone: "primary" },
+      { id: "cancel", label: "Cancel" },
     ],
     ...(trouble && { trouble }),
   };
@@ -193,7 +193,7 @@ export function openSlackPostCard(ctx: AskCardContext, settings: () => Settings 
   let trouble: string | undefined = draft ? undefined : "This card has no draft to send.";
   let busy = false;
   const face = () =>
-    draft ? slackPostFace(draft, trouble) : { heading: "Slack post", buttons: [{ id: "cancel", label: "Cancel", key: "y" }], ...(trouble && { trouble }) };
+    draft ? slackPostFace(draft, trouble) : { heading: "Slack post", buttons: [{ id: "cancel", label: "Cancel" }], ...(trouble && { trouble }) };
   const show = () => ctx.update(face());
   return {
     face,
