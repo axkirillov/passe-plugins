@@ -169,7 +169,7 @@ export function slackPostFace(draft: Draft, trouble?: string): AskCardFace {
     heading: `${draft.thread ? "Reply in thread" : "New message"} · ${draft.where}`,
     ...(notes.length && { subtitle: notes.join(" · ") }),
     buttons: [
-      { id: "send", label: "Send", key: "d", tone: "primary" },
+      { id: "send", label: "Send", key: "s", tone: "primary" },
       { id: "cancel", label: "Cancel", key: "y" },
     ],
     ...(trouble && { trouble }),
