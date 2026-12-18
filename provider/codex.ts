@@ -38,7 +38,6 @@ export function writableRoots(o: Launch) {
 }
 
 function instructions(o: Launch) {
-  if (o.role === "editor") return "Only return the requested configuration. Do not call tools.";
   if (o.role === "expo") return "You are the Passe task router. Use passe_route with an argument list, never a shell. Route the task exactly as directed. Do not work on it.";
   return [
     ...o.selection.instructions.map(path => readFileSync(path, "utf8")),
@@ -84,7 +83,7 @@ export async function prepare(server: Server, o: Launch, session: Session, roots
       ? await server.call("thread/resume", { ...params, threadId: session.previous, excludeTurns: history.excludeTurns ?? true,
           initialTurnsPage: history.initialTurnsPage })
       : await server.call("thread/start", { ...params, historyMode: history.historyMode, allowProviderModelFallback: false,
-          ephemeral: o.role === "editor", dynamicTools: tools(o.role) });
+          dynamicTools: tools(o.role) });
     const sandbox = started.sandbox;
     if (!started.thread?.id || (session.previous && started.thread.id !== session.previous) ||
       started.cwd !== cwd || started.model !== session.slug || started.modelProvider !== "openai" || started.approvalPolicy !== params.approvalPolicy ||

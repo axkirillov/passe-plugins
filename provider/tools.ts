@@ -13,7 +13,6 @@ function tool(name: string, description: string, key: string, array = false) {
 }
 
 export function tools(role: Launch["role"]) {
-  if (role === "editor") return [];
   if (role === "expo") return [tool("passe_route", "Run the requested routing action. Supply the complete argv, including the executable, without a shell. Expand ~ first.", "argv", true)];
   return [
     tool("passe_relay", "Show a local Markdown file to the user. Call alone. Wait for the returned diff before proceeding. No shell is needed.", "path"),

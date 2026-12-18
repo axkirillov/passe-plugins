@@ -63,7 +63,6 @@ assert.ok(routeAllowed(["passe", "start", "--repo", "/repo", "--create-work-tree
 assert.ok(!routeAllowed(["passe", "expo", "done", "--reason", "x"], ["passe start"]));
 assert.ok(!routeAllowed(["passe", "start", "--repo", "/repo", "--create-work-tree", "../task"], ["passe start"]));
 assert.ok(!routeAllowed(["twg", "delete"], ["twg"]));
-assert.deepEqual(tools("editor"), []);
 assert.deepEqual(tools("expo").map(t => t.name), ["passe_route"]);
 const hook = { eventName: "preToolUse", source: "sessionFlags", enabled: true, trustStatus: "trusted", command: hookCommand };
 const entry = { cwd: process.cwd(), errors: [], hooks: [hook] };
@@ -99,7 +98,7 @@ assert.equal(await inspect(call, dir, absent, allowed), undefined);
 for (const name of ["mcp__configured-extra__read", "mcp__other__configured__read", "mcp__configured__"]) {
   assert.match((await inspect(mcp(name), dir, absent, allowed))!, /not enabled/);
 }
-for (const role of ["session", "editor", "expo"] as const) {
+for (const role of ["session", "expo"] as const) {
   const { open } = await prepare(fake, { ...launch, role }, session, [dir], allowed);
   await open();
   const overrides = calls.at(-1).params.config;
@@ -109,12 +108,11 @@ for (const role of ["session", "editor", "expo"] as const) {
 const actions = new Actions({ ...launch, role: "expo" }, fake, [dir], hold, () => {});
 assert.deepEqual(await actions.request("item/commandExecution/requestApproval", {}), { decision: "decline" });
 assert.equal((await actions.request("item/tool/call", { tool: "passe_background" }) as any).success, false);
-for (const role of ["editor", "expo"] as const) {
-  const o = { ...launch, role };
-  await connect(fake, o, session, []);
+{
+  await connect(fake, { ...launch, role: "expo" }, session, []);
   assert.equal(calls.at(-1).params.sandbox, "read-only");
-  assert.equal(calls.at(-1).params.ephemeral, role === "editor");
-  assert.ok(serverArgs(role).includes("shell_tool"));
+  assert.equal(calls.at(-1).params.ephemeral, undefined);
+  assert.ok(serverArgs("expo").includes("shell_tool"));
 }
 assert.throws(() => config({ reviewedWorkspace: { networkAccess: "yes", writableRoots: [] } }));
 assert.throws(() => config({ reviewedWorkspace: { networkAccess: true, writableRoots: ["relative"] } }));
@@ -126,9 +124,9 @@ assert.equal(useTerminal(work, dir), false);
 writeFileSync(join(dir, "record.json"), JSON.stringify({ task: "trial" }));
 assert.equal(useTerminal(work, dir), true);
 assert.equal(useTerminal({ ...work, interactive: false }, dir), false);
-for (const role of ["expo", "editor"] as const) {
-  assert.equal(useTerminal({ ...work, role }, dir), false);
-  await connect(fake, { ...work, role }, session, []);
+{
+  assert.equal(useTerminal({ ...work, role: "expo" }, dir), false);
+  await connect(fake, { ...work, role: "expo" }, session, []);
   const p = calls.at(-1).params;
   assert.equal(p.approvalPolicy, "never");
   assert.equal(p.config["sandbox_workspace_write.network_access"], false);

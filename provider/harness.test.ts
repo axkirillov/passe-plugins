@@ -10,7 +10,7 @@ const common = {
   interactive: false, dirs: { agent: root, relay: "" }, taskHome: root,
   sessionsDir: join(root, "sessions"), stateDir: join(root, "state"), model: "openai-codex/gpt-6.3-astra",
 };
-for (const role of ["session", "expo", "editor"] as const) {
+for (const role of ["session", "expo"] as const) {
   const commands = ["passe start", "passe sessions"];
   const spec = harnessPlugin.launch({ ...common, role, commands });
   assert.equal(spec.env.PASSE_EXPO_COMMANDS, role === "expo" ? JSON.stringify(commands) : undefined);
