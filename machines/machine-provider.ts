@@ -166,8 +166,14 @@ export function places(machine: string): { repos: string; root: string } {
   return { repos: onMac(machine, machineFolder(known.repos, home)), root: onMac(machine, machineFolder(known.worktrees, home)) };
 }
 
+export function localPlaces(): { repos: string; root: string } {
+  const local = settings().local;
+  if (!local) throw new Error(`set local.repos and local.worktrees in ${settingsFile} to say where repositories and worktrees live on this computer.`);
+  return { repos: onThisSide(local.repos), root: onThisSide(local.worktrees) };
+}
+
 export function macRepos(): string {
-  return join(homedir(), "development", "repos");
+  return localPlaces().repos;
 }
 
 export function repoName(repo: string, repos = macRepos()): string | undefined {
@@ -309,7 +315,7 @@ export function machineOfPidDomain(pidDomain: string | undefined, known = machin
 }
 
 export const machineProvider = {
-  onMachine, onMac, routeFor, places, cloneOnto, gitArgv, macLines, makeFolder, existsThere, machineClaudeConfig, machineRunning, machineOfPidDomain,
+  onMachine, onMac, routeFor, places, localPlaces, cloneOnto, gitArgv, macLines, makeFolder, existsThere, machineClaudeConfig, machineRunning, machineOfPidDomain,
   treeFor(repo: string, name: string, repos?: string) {
     const machine = machineNamed(name);
     requireFiles(machine);

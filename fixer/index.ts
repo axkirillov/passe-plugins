@@ -3,10 +3,10 @@ import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type ErrorReport = { title: string; detail: string; where: string; target?: string; error?: string; item?: string };
-export type TaskStart = { request: string; worktree: string; repo?: string; model?: string };
+export type TaskStart = { request: string; worktree: string; repo: string; model?: string };
 export type Started = { ok: true; worktree: string; dir: string; task: string; pane: string } | { ok: false; why: string };
 export type PasseApi = { taskHome: string; startTask(start: TaskStart): Promise<Started> };
-export type Settings = { model?: string; repo?: string; prompt: string };
+export type Settings = { model?: string; repo: string; prompt: string };
 
 const pluginDir = dirname(fileURLToPath(import.meta.url));
 
@@ -18,7 +18,8 @@ export function settingsOf(dir = pluginDir): Settings {
   for (const [key, value] of Object.entries({ model, repo, prompt })) {
     if (value !== undefined && (typeof value !== "string" || !value.trim())) throw new Error(`fixer: plugin.json's ${key} must be a non-empty string.`);
   }
-  return { ...(model !== undefined && { model: model as string }), ...(repo !== undefined && { repo: repo as string }), prompt: prompt as string };
+  if (repo === undefined) throw new Error("fixer: plugin.json needs repo, the repository a fix session works in.");
+  return { ...(model !== undefined && { model: model as string }), repo: repo as string, prompt: prompt as string };
 }
 
 export function promptOf(settings: Settings, dir = pluginDir): string {
@@ -80,7 +81,7 @@ export function fixStart(reports: ErrorReport[], taskHome: string, dir = pluginD
   return {
     request: fixRequest(reports, promptOf(settings, dir)),
     worktree: fixName(reports, at),
-    ...(settings.repo && { repo: settings.repo }),
+    repo: settings.repo,
     ...(model && { model }),
   };
 }

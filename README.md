@@ -166,7 +166,7 @@ starts one session with the failures in its task.
 - `fixer/plugin.json` holds the settings:
   - `model`: an alias or a model ID from `~/.task/models.json`. Left out, `defaults.fixer` in
     `models.json` is used, then the default model on the first catalog harness.
-  - `repo`: the repository the worktree is made in. Left out, passe's scratch repository.
+  - `repo`: the repository the worktree is made in. Required.
   - `prompt`: the file with the instructions, relative to the plugin folder. Left out, `prompt.md`.
 - `fixer/prompt.md` follows the failures in the task. It has the session check for another session
   on the same cause, check whether the installed build already has the fix, find and fix the cause,
