@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { batch } from "./batch.ts";
-import { change, installed, plugins, stage, swap } from "./plugins.ts";
+import { change, EditedInPlace, installed, plugins, stage, swap } from "./plugins.ts";
 
 const home = mkdtempSync(join(tmpdir(), "passe-plugins-"));
 const root = join(home, "plugins");
@@ -56,9 +56,30 @@ assert.ok(existsSync(join(self.dir, "package.json")));
 assert.equal(existsSync(join(self.dir, "skip.test.ts")), false);
 assert.equal(change(self, build), undefined);
 assert.equal(change(other, build), undefined);
+const selfRecord = join(self.dir, ".passe-plugin.json");
+assert.ok(JSON.parse(readFileSync(selfRecord, "utf8")).files["index.ts"]);
+writeFileSync(join(self.dir, "plugin.json"), "custom settings");
+writeFileSync(join(self.dir, "index.ts"), "edited");
+writeFileSync(join(self.dir, "extra.ts"), "added");
+assert.throws(() => change(self, build), (error: unknown) => error instanceof EditedInPlace && error.files.join() === "extra.ts,index.ts");
+const edited = await plugins(home, async () => build, undefined, async () => assert.fail("unexpected retry"));
+assert.deepEqual(edited.problems, ["plugin-update (edited in place: extra.ts, index.ts)"]);
+assert.deepEqual(edited.jobs, []);
+writeFileSync(join(self.dir, "index.ts"), "new");
+rmSync(join(self.dir, "extra.ts"));
+assert.equal(change(self, build), undefined);
+writeFileSync(join(self.dir, "plugin.json"), "custom");
+const checked: string[] = [];
+const rejects = (dir: string) => { checked.push(readFileSync(join(dir, "plugin.json"), "utf8")); return ["The settings has an unknown name \"drivers\"."]; };
+assert.throws(() => stage(changes[1], source, join(stageDir(), "misfit"), build, rejects),
+  /plugin-update's plugin\.json does not fit build-1111111: The settings has an unknown name "drivers"\. The installed build stays\./);
+assert.deepEqual(checked, ["custom"]);
+stage(changes[1], source, join(stageDir(), "fits"), build, () => []);
 writeFileSync(join(source, self.subpath, "index.ts"), "wrong");
 assert.throws(() => stage(changes[1], source, join(stageDir(), "bad"), build), /mismatch/);
 writeFileSync(join(self.dir, "index.ts"), "old");
+const { files: _files, ...legacy } = JSON.parse(readFileSync(selfRecord, "utf8"));
+writeFileSync(selfRecord, JSON.stringify(legacy));
 
 const recovery = stageDir();
 for (const name of ["another", "plugin-update"]) {

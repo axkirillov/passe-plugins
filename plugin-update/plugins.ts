@@ -12,6 +12,7 @@ type Entry = { path: string; sha: string; mode: string; type: string };
 type Plugin = { name: string; dir: string; source: string; repo: string; subpath: string };
 type Build = { tag: string; sha: string; files: Entry[] };
 type Change = { plugin: Plugin; files: Entry[]; snapshot: string };
+type Fits = (dir: string) => string[];
 
 async function run(command: string, args: string[]) {
   const { stdout } = await execute(command, args, { timeout: 120_000, encoding: "utf8", maxBuffer: 8 * 1024 ** 2, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
@@ -79,6 +80,29 @@ function snapshot(dir: string, base = ""): string {
   return parts.join("\n");
 }
 
+function hashes(dir: string, base = ""): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const name of readdirSync(join(dir, base)).sort()) {
+    const path = base ? base + "/" + name : name;
+    if (name === "node_modules" || name === ".git" || path === record || path === "plugin.json") continue;
+    const stat = lstatSync(join(dir, path));
+    if (stat.isDirectory()) Object.assign(found, hashes(dir, path));
+    else if (stat.isFile()) found[path] = createHash("sha256").update(readFileSync(join(dir, path))).digest("hex");
+  }
+  return found;
+}
+
+export class EditedInPlace extends Error {
+  constructor(readonly files: string[]) { super("edited in place: " + files.join(", ")); }
+}
+
+export function editedInPlace(dir: string): string[] {
+  const { files } = JSON.parse(readFileSync(join(dir, record), "utf8"));
+  if (!files || typeof files !== "object" || Array.isArray(files)) return [];
+  const current = hashes(dir);
+  return [...new Set([...Object.keys(files), ...Object.keys(current)])].sort().filter(path => files[path] !== current[path]);
+}
+
 export function change(plugin: Plugin, build: Build): Change | undefined {
   const prefix = plugin.subpath + "/";
   const files = build.files.filter(file => file.path.startsWith(prefix) && file.type !== "tree")
@@ -98,10 +122,13 @@ export function change(plugin: Plugin, build: Build): Change | undefined {
     if (!existsSync(here) || blob(here) !== file.sha || (file.mode === "100755" && !(lstatSync(here).mode & 0o111))) changed = true;
   }
   if (!changed && state.split("\n").some(row => row && !expected.has(row.split(":")[0]))) changed = true;
-  return changed ? { plugin, files, snapshot: state } : undefined;
+  if (!changed) return undefined;
+  const edited = editedInPlace(plugin.dir);
+  if (edited.length) throw new EditedInPlace(edited);
+  return { plugin, files, snapshot: state };
 }
 
-export function stage(change: Change, source: string, dest: string, build: Build) {
+export function stage(change: Change, source: string, dest: string, build: Build, fits?: Fits) {
   const { plugin, files } = change;
   mkdirSync(dest);
   for (const file of files) {
@@ -117,7 +144,9 @@ export function stage(change: Change, source: string, dest: string, build: Build
       copyFileSync(join(plugin.dir, path), join(dest, path));
     }
   }
-  const meta = { kind: "git", source: plugin.source, subpath: plugin.subpath, build: build.tag, installedAt: new Date().toISOString() };
+  const misfits = existsSync(join(dest, "plugin.json")) ? fits?.(dest) ?? [] : [];
+  if (misfits.length) throw new UpdateError(plugin.name + "'s plugin.json does not fit " + build.tag + ": " + misfits.join(" ") + " The installed build stays.");
+  const meta = { kind: "git", source: plugin.source, subpath: plugin.subpath, build: build.tag, installedAt: new Date().toISOString(), files: hashes(dest) };
   writeFileSync(join(dest, record), JSON.stringify(meta, null, 2) + "\n");
 }
 
@@ -140,13 +169,13 @@ export function swap(changes: Change[], folder: string, backup: string) {
   }
 }
 
-async function install(root: string, repo: string, build: Build, changes: Change[]) {
+async function install(root: string, repo: string, build: Build, changes: Change[], fits?: Fits) {
   const folder = mkdtempSync(join(root, ".updating-"));
   const source = join(folder, ".source");
   try {
     await run("gh", ["repo", "clone", repo, source, "--", "--depth=1", "--branch", build.tag]);
     if (await run("git", ["-C", source, "rev-parse", "HEAD"]) !== build.sha) throw new UpdateError("The published tag changed.");
-    for (const item of changes) stage(item, source, join(folder, item.plugin.name), build);
+    for (const item of changes) stage(item, source, join(folder, item.plugin.name), build, fits);
     const backups = join(dirname(root), "plugin-backups");
     mkdirSync(backups, { recursive: true, mode: 0o700 });
     swap(changes, folder, mkdtempSync(join(backups, build.tag + "-")));
@@ -155,7 +184,7 @@ async function install(root: string, repo: string, build: Build, changes: Change
   }
 }
 
-export async function plugins(home: string, lookup = published, apply = install, waitToRetry = () => delay(10_000)): Promise<Plan> {
+export async function plugins(home: string, lookup = published, apply = install, waitToRetry = () => delay(10_000), fits?: Fits): Promise<Plan> {
   const root = join(home, "plugins");
   const jobs: Job[] = [];
   const problems: string[] = [];
@@ -175,11 +204,13 @@ export async function plugins(home: string, lookup = published, apply = install,
       try {
         const item = change(plugin, build);
         if (item) changes.push(item);
-      } catch { problems.push(plugin.name); }
+      } catch (error) {
+        problems.push(error instanceof EditedInPlace ? plugin.name + " (" + error.message + ")" : plugin.name);
+      }
     }
     if (changes.length) jobs.push({
       labels: changes.map(item => item.plugin.name + " " + build.tag),
-      apply: () => apply(root, repo, build, changes),
+      apply: () => apply(root, repo, build, changes, fits),
     });
   }
   for (const [repo, group] of installed(root)) await check(repo, group, true);

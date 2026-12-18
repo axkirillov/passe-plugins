@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { activity } from "./activity.ts";
+import { beforeWorktree } from "./before-worktree.ts";
 import { connect, prepare, serverArgs } from "./codex.ts";
 import { history, type Launch } from "./history.ts";
 import { hookCommand, inspect, requireHook } from "./policy.ts";
@@ -208,3 +209,14 @@ if (process.env.PASSE_CODEX_CONTRACT) {
   const { terminalContract } = await import("./terminal-contract.test.ts");
   await terminalContract();
 }
+
+const hookHome = mkdtempSync(join(tmpdir(), "provider-hook-"));
+const thrown = { stderr: "file:///x/session-provider.ts:8\n  throw\n\nError: Invalid provider/plugin.json keys.\n    at settings (file:///x)\n\nNode.js v24.0.0\n" };
+await assert.rejects(beforeWorktree({ taskHome: hookHome, run: async () => { throw thrown; } }),
+  { message: "Could not check the Codex PreToolUse hook on this computer: Invalid provider/plugin.json keys. No worktree was created." });
+await assert.rejects(beforeWorktree({ machine: "box", taskHome: hookHome, run: async () => { throw Object.assign(new Error("Command failed"), { killed: true }); } }),
+  /hook on box: the check timed out\./);
+await assert.rejects(beforeWorktree({ taskHome: hookHome, run: async () => "" }), /the check printed ""/);
+await beforeWorktree({ taskHome: hookHome, run: async () => "trusted" });
+await assert.rejects(beforeWorktree({ taskHome: hookHome, run: async () => "review" }), /needs PreToolUse approval/);
+console.log("ok beforeWorktree reports why the hook check failed");

@@ -4,10 +4,10 @@ type Card = {
   id: string; state: "running" | "attention" | "offer" | "success";
   title: string; detail?: string; action?: string; gone?: true;
 };
-export type Passe = { taskHome: string; post(card: Card): void };
+export type Passe = { taskHome: string; post(card: Card): void; settingsProblems?(dir: string): string[] };
 export type Job = { labels: string[]; apply(): Promise<void> };
 export type Plan = { jobs: Job[]; problems: string[] };
-type Source = (home: string) => Promise<Plan>;
+type Source = (home: string, passe: Passe) => Promise<Plan>;
 
 export function batch() {
   const sources = new Map<string, Source>();
@@ -28,7 +28,7 @@ export function batch() {
     busy = true;
     try {
       const plans = await Promise.all([...sources].map(async ([name, source]) => {
-        try { return await source(passe.taskHome); }
+        try { return await source(passe.taskHome, passe); }
         catch { return { jobs: [], problems: [name] }; }
       }));
       const jobs = plans.flatMap(plan => plan.jobs);
