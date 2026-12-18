@@ -26,7 +26,9 @@ Activity checks at startup and every 15 minutes. If a machine version check fail
 
 ### Plugin releases
 
-When a GitHub request fails, Activity finishes checking the other repositories, waits ten seconds once and retries failed lookups. Rate limits, access errors, a missing `gh` and invalid releases skip the immediate retry. Activity shows the reason and checks again on its usual 15-minute schedule.
+When a GitHub request fails, Activity finishes checking the other repositories, waits ten seconds once and retries failed lookups. Access errors, a missing `gh` and invalid releases skip the immediate retry. Activity shows the reason and checks again on its usual 15-minute schedule.
+
+A GitHub rate limit pauses every repository at once, because the quota belongs to the account. The pause lasts until GitHub's `Retry-After` time, or the quota reset when no requests remain, or one minute when GitHub names neither. No GitHub request goes out during the pause. Activity names the time it checks again, checks then on its own and clears the warning once the lookups succeed. A Passe restart forgets the pause.
 
 After both the test suite and the Codex contract pass on main, GitHub Actions publishes a [release](https://github.com/axkirillov/passe-plugins/releases/latest) named `build-<seven commit characters>` with a source bundle. The updater uses Git and an authenticated `gh` to check GitHub installations from repositories that publish this way, including Passe. Local installations and other Git hosts are skipped. The manual `passe plugin update` command still follows the installation source directly.
 

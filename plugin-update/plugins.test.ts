@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { batch } from "./batch.ts";
-import { change, installed, plugins, stage, swap } from "./plugins.ts";
+import { change, checker, installed, stage, swap } from "./plugins.ts";
 
 const home = mkdtempSync(join(tmpdir(), "passe-plugins-"));
 const root = join(home, "plugins");
@@ -71,44 +71,89 @@ for (const name of ["another", "plugin-update"]) {
 const reads: string[] = [];
 let waits = 0;
 const wait = async () => { waits++; };
-const recovered = await plugins(recovery, async project => {
+const recovered = await checker(async project => {
   reads.push(project);
   if (reads.length === 1) throw new Error("private output");
   return build;
-}, undefined, wait);
+}, undefined, wait)(recovery);
 assert.deepEqual(reads, ["owner/another", "owner/plugin-update", "owner/another"]);
 assert.equal(waits, 1);
 assert.deepEqual(recovered.problems, []);
 assert.deepEqual(recovered.jobs.flatMap(job => job.labels), ["plugin-update build-1111111"]);
 
 reads.length = waits = 0;
-const failed = await plugins(recovery, async project => {
+const failed = await checker(async project => {
   reads.push(project);
   throw { killed: true, stderr: "private output" };
-}, undefined, wait);
+}, undefined, wait)(recovery);
 assert.equal(waits, 1);
 assert.deepEqual(reads, ["owner/another", "owner/plugin-update", "owner/another", "owner/plugin-update"]);
 assert.deepEqual(failed.problems, ["owner/another (GitHub request timed out)", "owner/plugin-update (GitHub request timed out)"]);
 
 for (const [failure, reason] of [
-  [{ stderr: "gh: API rate limit exceeded for private account (HTTP 403)" }, "GitHub rate limit reached"],
-  [{ stderr: "private output (HTTP 429)" }, "GitHub rate limit reached"],
   [{ stderr: "private output (HTTP 401)" }, "gh sign-in required"],
+  [{ stderr: "gh: Forbidden (HTTP 403)", stdout: "HTTP/2.0 403 Forbidden\nX-Ratelimit-Remaining: 4000\n\n{}" }, "GitHub access denied"],
   [{ code: "ENOENT" }, "gh not found"],
 ] as const) {
-  const partial = await plugins(recovery, async project => {
+  const partial = await checker(async project => {
     if (project === "owner/another") throw failure;
     return build;
-  }, undefined, async () => assert.fail("unexpected retry"));
+  }, undefined, async () => assert.fail("unexpected retry"))(recovery);
   assert.deepEqual(partial.problems, ["owner/another (" + reason + ")"]);
   assert.deepEqual(partial.jobs.flatMap(job => job.labels), ["plugin-update build-1111111"]);
 }
+
+const start = Date.UTC(2026, 11, 18, 15, 0, 0);
+for (const [failure, cooldown] of [
+  [{ stderr: "gh: API rate limit exceeded (HTTP 403)", stdout: "HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: " + (start / 1000 + 300) + "\r\n\r\n{}" }, 300_000],
+  [{ stderr: "gh: Too Many Requests (HTTP 429)", stdout: "HTTP/2.0 429 Too Many Requests\nRetry-After: 30\nX-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: " + (start / 1000 + 900) + "\n\n{}" }, 30_000],
+  [{ stderr: "gh: You have exceeded a secondary rate limit (HTTP 403)", stdout: "HTTP/2.0 403 Forbidden\nX-Ratelimit-Remaining: 4000\n\n{\"message\":\"You have exceeded a secondary rate limit\"}" }, 60_000],
+  [{ stderr: "gh: API rate limit exceeded for private account (HTTP 403)" }, 60_000],
+  [{ stderr: "private output (HTTP 429)" }, 60_000],
+] as const) {
+  let time = start;
+  const requests: string[] = [];
+  let throttled = true;
+  const github = checker(async project => {
+    requests.push(project);
+    if (throttled) throw failure;
+    return build;
+  }, undefined, async () => assert.fail("no retry while throttled"), () => time);
+  const resume = new Date(start + cooldown).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const waiting = ["owner/another", "owner/plugin-update"].map(repo => repo + " (GitHub rate limit reached, checking again at " + resume + ")");
+  const first = await github(recovery);
+  assert.deepEqual(requests, ["owner/another"]);
+  assert.deepEqual(first, { jobs: [], problems: waiting, retryAt: start + cooldown });
+  time = start + cooldown - 1;
+  throttled = false;
+  const during = await github(recovery);
+  assert.deepEqual(requests, ["owner/another"]);
+  assert.deepEqual(during.problems, waiting);
+  time = start + cooldown;
+  const after = await github(recovery);
+  assert.deepEqual(requests, ["owner/another", "owner/another", "owner/plugin-update"]);
+  assert.deepEqual(after.problems, []);
+  assert.equal(after.retryAt, undefined);
+  assert.deepEqual(after.jobs.flatMap(job => job.labels), ["plugin-update build-1111111"]);
+}
+
+const warnings: any[] = [];
+let limited = true;
+const healing = batch();
+healing.extend("Plugins", async () => limited
+  ? { jobs: [], problems: ["owner/another (GitHub rate limit reached)"], retryAt: Date.now() - 1000 }
+  : { jobs: [], problems: [] });
+await healing.check({ taskHome: home, post: card => warnings.push(card) });
+assert.equal(warnings[0].title, "Update check failed");
+limited = false;
+for (let tries = 0; warnings.length < 2 && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 20));
+assert.deepEqual(warnings.slice(1), [{ id: warnings[0].id, state: "offer", title: "", gone: true }]);
 
 const calls: string[] = [];
 const cards: any[] = [];
 const api = { taskHome: home, post: (card: any) => cards.push(card) };
 const updates = batch();
-updates.extend("Plugins", path => plugins(path, async project => {
+updates.extend("Plugins", checker(async project => {
   assert.equal(project, repo);
   return build;
 }, async (_, __, target, items) => {
@@ -155,4 +200,4 @@ assert.equal(extension.onPost({ id: "offer-1.0.0", state: "offer" }), null);
 assert.equal(extension.onPost({ id: "offer-1.0.0", state: "running" }), undefined);
 assert.equal(extension.onPost({ id: "unrelated", state: "offer" }), undefined);
 assert.equal(typeof (await load("codex-hook-review")).onAction, "function");
-console.log("ok standalone plugins, self-update, release integrity, settings, rollback and one batch action");
+console.log("ok standalone plugins, self-update, release integrity, settings, rollback, one batch action and a shared GitHub cooldown");
