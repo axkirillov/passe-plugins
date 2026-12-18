@@ -118,12 +118,12 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   assert.equal(reading.subtitleKind, "command");
   assert.equal(mergeFace("reading").subtitleKind, undefined);
   assert.deepEqual(
-    reading.buttons.map((b) => [b.id, b.key, b.disabled]),
+    reading.buttons.map((b) => [b.id, b.disabled]),
     [
-      ["merge", "m", true],
-      ["not-yet", "y", false],
-      ["diff", "d", false],
-      ["open", "o", false],
+      ["merge", true],
+      ["not-yet", false],
+      ["diff", false],
+      ["open", false],
     ],
   );
 

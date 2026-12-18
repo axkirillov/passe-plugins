@@ -239,26 +239,22 @@ export function mergeFace(
     {
       id: "merge",
       label: reading === "merging" ? "Merging…" : "Merge",
-      key: "m",
       tone: "primary",
       disabled: typeof reading === "string" || !reading.ok || diffing,
     },
     {
       id: "not-yet",
       label: "Not yet",
-      key: "y",
       disabled: reading === "merging",
     },
     {
       id: "diff",
       label: diffing ? "Diff…" : "Diff",
-      key: "d",
       disabled: reading === "merging" || diffing,
     },
     {
       id: "open",
       label: urls.length > 1 ? "Open PRs" : "Open PR",
-      key: "o",
       disabled: urls.length === 0,
     },
   ];

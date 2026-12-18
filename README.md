@@ -214,6 +214,8 @@ skill.
   accepting the diff closes the merge card and sends the diff edits back to `passe merge`; accepting
   without edits or closing returns to the merge card.
 - **Open PR** (`⌘O`) opens each PR in the browser.
+- The letters come from `keys` in `merge/plugin.json`, which maps each button ID (`merge`,
+  `not-yet`, `diff`, `open`) to a letter. A button without an entry has no letter.
 
 ## slack-post
 
@@ -225,7 +227,8 @@ draft unchanged.
 ```json
 {
   "slack": ["~/bin/slack"],
-  "rules": "Write in the first person. Read the conversation before drafting."
+  "rules": "Write in the first person. Read the conversation before drafting.",
+  "keys": { "send": "s", "cancel": "y" }
 }
 ```
 
@@ -235,6 +238,8 @@ draft unchanged.
   print the permalink. It finds its own credentials.
 - `rules` is the drafting guidance that `passe slack-post --rules` prints for sessions. It is empty
   in the shipped file.
+- `keys` maps the card's button IDs (`send`, `cancel`) to ⌘ letters. A button without an entry has
+  no letter.
 - Before opening a card, the session's side looks up the channel or person and the parent message.
   It copies an attached file into the task home, so the host can upload it.
 - The card shows where the message goes, the parent message and the file. The draft is the editable
