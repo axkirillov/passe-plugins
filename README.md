@@ -73,11 +73,12 @@ Codex CLI with its code-mode host. CI targets 0.177.4. Review the Passe PreToolU
 `node ~/.task/plugins/provider/review.ts` before first use. The driver checks hook trust and the
 sandbox before sending a work prompt.
 
-Choose `"agent": "codex"` in `~/.task/models.json` for each OpenAI entry you want Codex to run.
-Keep the full `openai/` or `openai-codex/` spec. Set the expo independently.
+List the models Codex runs under `models` in this plugin's `plugin.json`, each with an `id`,
+`label`, the full `openai/` or `openai-codex/` `spec` and its `efforts`, and name the starting one
+in `default`. Model IDs must be unique across harnesses. Passe moves `"agent": "codex"` entries and
+`defaults.codex` from an old `~/.task/models.json` here once at startup. Set the expo independently.
 If you restrict `harnesses` in `passe.json`, include `codex` to enable launches and scheduled sync.
-When migrating, move the appropriate default to `defaults.codex` and update or remove
-`defaults.pi`. The old `openai` and `models` plugin settings apply only to older Passe builds.
+`openai` and `drivers` (a driver per full spec, formerly `models`) apply only to older Passe builds.
 Keep the plugin installed to resume existing threads.
 
 Example settings in `~/.task/plugins/provider/plugin.json` follow.
@@ -164,8 +165,8 @@ Offers **fix** (key `f`) on failures under Activity and on the red line in passe
 starts one session with the failures in its task.
 
 - `fixer/plugin.json` holds the settings:
-  - `model`: an alias or a model ID from `~/.task/models.json`. Left out, `defaults.fixer` in
-    `models.json` is used, then the default model on the first catalog harness.
+  - `model`: an alias or a model ID from a harness plugin's settings. Left out, the default model
+    on the first catalog harness.
   - `repo`: the repository the worktree is made in. Required.
   - `prompt`: the file with the instructions, relative to the plugin folder. Left out, `prompt.md`.
 - `fixer/prompt.md` follows the failures in the task. It has the session check for another session
@@ -185,7 +186,7 @@ key to open its menu. `Escape` backs out of the menu first; outside a menu it re
 
 Adds **Switch to** to a live session’s row menu. Choose a family, a model version and an effort, or take an alias directly. The menu is the same on all harness rows. Claude models also have a **with Chrome** choice when the session has a pane.
 
-Edit `~/.task/plugins/line-switcher/plugin.json` to change the menu. `families` maps each family name to an ordered list of model IDs from `~/.task/models.json`, for example `"GPT": ["astra", "sol"]`. The plugin reads it each time the menu opens. IDs absent from the catalog are skipped; models not assigned to a family stay under **Other models**. Model specs, effort levels and aliases still come from the shared model catalog. Removing the plugin removes the switcher, not the parked-session or new-task picker.
+Edit `~/.task/plugins/line-switcher/plugin.json` to change the menu. `families` maps each family name to an ordered list of model IDs from the harness plugins' settings, for example `"GPT": ["astra", "sol"]`. The plugin reads it each time the menu opens. IDs absent from the catalog are skipped; models not assigned to a family stay under **Other models**. Model specs, effort levels and aliases still come from the shared model catalog. Removing the plugin removes the switcher, not the parked-session or new-task picker.
 
 ## park-working
 

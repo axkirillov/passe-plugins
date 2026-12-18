@@ -1,6 +1,6 @@
 {
   "openai": "codex",
-  "models": {},
+  "drivers": {},
   "instructions": [],
   "skills": [],
   "checks": [],
