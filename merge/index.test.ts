@@ -226,7 +226,8 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   assert.deepEqual(replies, ["@@ -1 +1 @@\n-old\n+please fix\n"]);
 
   const { reviewDiff: _reviewDiff, ...withoutReview } = ctx;
-  const plain = openMergeCard(withoutReview, { runGh, runShell, merging: new Set() });
+  const plainGh: RunGh = async () => JSON.stringify(pr7);
+  const plain = openMergeCard(withoutReview, { runGh: plainGh, runShell, merging: new Set() });
   assert.equal(plain.face().buttons.some((b) => b.id === "diff"), false);
   assert.deepEqual(await plain.press("diff"), { ok: false, why: "No installed plugin reviews diffs." });
   plain.dispose?.();
