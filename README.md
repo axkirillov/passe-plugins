@@ -161,6 +161,13 @@ Install with `passe plugin install axkirillov/passe-plugins usage` to show the L
 
 Choose which sources to read in `~/.task/plugins/usage/plugin.json`. The default is `{"providers":["claude","codex","gemini"]}`. List only the providers you want, or use `[]` for none. Edits apply to the open pane and the next CLI call. Disabled providers are not polled or shown, even when cached.
 
+The plugin also gives passe the prices for the token usage view's costs (the `prices` capability).
+They are `prices` in the same file: dollars per million tokens for each model, as `input`, `output`,
+`cacheRead`, `cacheWrite5m` and `cacheWrite1h`. A model takes the price of its own name or of the
+longest name it starts with. Edit them under **Task ▸ Plugin Settings… ▸ usage**. A new install
+ships the current Claude prices; updates keep an installed `plugin.json`, so add `prices` there on an
+older installation, for example from an old `~/.task/prices.json`.
+
 Claude and Codex poll independently, usually every five minutes and every minute near a limit. Failures back off and preserve the last usable numbers. The CLI reuses each provider’s entry in `~/.relay/usage.json` for ten minutes. Credentials stay in memory and never enter the cache. Removing the plugin stops these reads and hides Limits, without changing per-task token reports.
 
 ## fixer
