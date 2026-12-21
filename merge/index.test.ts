@@ -5,7 +5,8 @@ import { join } from "node:path";
 
 import {
   askCard,
-  cli,
+  mergeCli as cli,
+  pullRequests,
   commandOf,
   fenceFor,
   formatDiffDocument,
@@ -53,8 +54,8 @@ assert.equal(commandOf({}), undefined);
 
 assert.deepEqual(parseMergeArgs(["gh pr merge 7 --squash", "--message", "note.md"]), { command: "gh pr merge 7 --squash", messageFile: "note.md" });
 assert.deepEqual(parseMergeArgs(["--message=note.md", "gh pr merge 7"]), { command: "gh pr merge 7", messageFile: "note.md" });
-assert.throws(() => parseMergeArgs(["gh pr merge 7"]), /usage: passe merge/);
-assert.throws(() => parseMergeArgs(["--message", "note.md"]), /usage: passe merge/);
+assert.throws(() => parseMergeArgs(["gh pr merge 7"]), /usage: passe pr merge/);
+assert.throws(() => parseMergeArgs(["--message", "note.md"]), /usage: passe pr merge/);
 
 assert.equal(fenceFor("plain diff"), "```");
 assert.equal(fenceFor("+```ts\n+const x = 1;\n+```"), "````");
@@ -249,7 +250,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
     const asked: unknown[] = [];
     const passe: PluginCliApi = {
       taskHome: tmp,
-      caller: () => ({ cwd: "/repo" }),
+      caller: () => ({ sessionId: "caller", cwd: "/repo" }),
       ask: async (options) => {
         asked.push(options);
         return 0;
@@ -270,7 +271,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
       assert.equal(args[2], "--json");
       throw new Error("no PR for current branch");
     }), /no PR for current branch/);
-    const remote = { ...passe, caller: () => ({ cwd: "/mounted/repo", machine: "passe-linux" }) };
+    const remote = { ...passe, caller: () => ({ sessionId: "caller", cwd: "/mounted/repo", machine: "passe-linux" }) };
     let remoteLookups = 0;
     for (const command of ["gh pr merge --squash", "gh pr merge 7 --squash"]) {
       await assert.rejects(cli.run([command, "--message", msg], remote, async () => {
@@ -296,6 +297,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
       },
     ]);
     assert.equal(askCard.kind, "merge");
+    assert.deepEqual(pullRequests(remote.caller(), tmp), [{ number: 7, url: pr7.url }]);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

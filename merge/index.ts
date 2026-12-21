@@ -1,12 +1,15 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, readFileSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { linkOf, pullRequests, recordLinks, type Owner } from "./ledger.ts";
+export { pullRequests };
+
 const exec = promisify(execFile);
 
 export type PluginAskOptions = { kind: string; message: string; data?: unknown; declinedText?: string };
-export type PluginCliApi = { taskHome: string; caller(): { cwd: string; machine?: string }; ask(options: PluginAskOptions): Promise<number> };
+export type PluginCliApi = { taskHome: string; caller(): Owner & { cwd: string; machine?: string }; commandIn?(cwd: string, argv: string[]): { cwd: string; argv: string[] }; ask(options: PluginAskOptions): Promise<number> };
 export type AskCardButton = { id: string; label: string; key?: string; tone?: "primary" | "default"; disabled?: boolean };
 export type AskCardFace = { heading: string; subtitle?: string; subtitleKind?: "command"; buttons: AskCardButton[]; trouble?: string };
 export type AskCardResult = { ok: true } | { ok: false; why: string };
@@ -40,7 +43,7 @@ export type RunGh = (args: string[], cwd: string) => Promise<string>;
 export type RunShell = (command: string, cwd: string) => Promise<{ code: number; output: string }>;
 export type PrDiff = { label: string; url?: string; patch: string };
 
-export const mergeUsage = "usage: passe merge '<command>' --message <file.md> — the command that merges the pull request, quoted, and a markdown file that says what it changes and why it is ready to merge.";
+export const mergeUsage = "usage: passe pr merge <URL> [--squash|--merge|--rebase] --message <file.md>";
 
 const prLink = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 const mergingWorktrees = new Set<string>();
@@ -391,16 +394,22 @@ export function openMergeCard(
   };
 }
 
-export const cli = {
+export const mergeCli = {
   name: "merge",
   summary: "ask the user to merge a pull request from a merge card",
   async run(args: string[], passe: PluginCliApi, runGh: RunGh = defaultRunGh): Promise<number> {
+    if (args[0] === "--help") {
+      console.log(mergeUsage);
+      return 0;
+    }
     const { command, messageFile } = parseMergeArgs(args);
     const message = readFileSync(resolve(messageFile), "utf8");
     if (!message.trim()) throw new Error(`${messageFile} is empty; say what the PR changes and why it is ready to merge.`);
-    const { cwd, machine } = passe.caller();
+    const owner = passe.caller();
+    const { cwd, machine } = owner;
     const guarded = await guardPrs(cwd, command, runGh, machine);
     if (!guarded.ok) throw new Error(guarded.why);
+    recordLinks(passe.taskHome, owner, "attach", guarded.prs.map(pr => pr.url));
     return passe.ask({
       kind: "merge",
       message,
@@ -414,3 +423,71 @@ export const askCard = {
   kind: "merge",
   open: (ctx: AskCardContext) => openMergeCard(ctx),
 };
+
+const usage = `passe pr <subcommand> [arguments]    Run a GitHub CLI PR operation
+passe pr api <arguments>             Run a PR-related GitHub API request
+passe pr attach <URL>...             Link existing PRs to this task
+passe pr detach <URL>...             Remove links without closing PRs
+passe pr links                       Print this task's PR URLs
+${mergeUsage}`;
+
+type Invocation = { cwd: string; argv: string[] };
+type Execute = (invocation: Invocation, capture: boolean) => Promise<{ code: number; stdout: string }>;
+
+const execute: Execute = ({ cwd, argv: [bin, ...args] }, capture) => new Promise((resolve, reject) => {
+  const child = spawn(bin!, args, { cwd, stdio: ["inherit", capture ? "pipe" : "inherit", "inherit"] });
+  let stdout = "";
+  child.stdout?.setEncoding("utf8").on("data", chunk => {
+    process.stdout.write(chunk);
+    stdout += chunk;
+  });
+  child.once("error", reject);
+  child.once("close", code => resolve({ code: code ?? 1, stdout }));
+});
+
+export const prCli = {
+  name: "pr",
+  summary: "manage pull requests, task links and merge approvals",
+  async run(args: string[], passe: PluginCliApi, run: Execute = execute): Promise<number> {
+    const [operation, ...rest] = args;
+    if (!operation || operation === "--help" || operation === "-h") {
+      console.log(usage);
+      return 0;
+    }
+    if (operation === "merge") {
+      if (rest[0] === "--help" || rest[0] === "-h") return mergeCli.run(["--help"], passe);
+      const [url, ...flags] = rest;
+      if (!url) throw new Error(mergeUsage);
+      const method = flags[0] && ["--squash", "--merge", "--rebase"].includes(flags[0]) ? " " + flags.shift() : "";
+      return mergeCli.run(["gh pr merge " + linkOf(url).url + method, ...flags], passe);
+    }
+    if (!/^[a-z][a-z-]*$/.test(operation)) throw new Error(usage);
+    const owner = passe.caller();
+    if (operation === "links") {
+      if (rest.length) throw new Error(usage);
+      for (const link of pullRequests(owner, passe.taskHome)) console.log(link.url);
+      return 0;
+    }
+    if (operation === "attach" || operation === "detach") {
+      if (!rest.length) throw new Error(usage);
+      recordLinks(passe.taskHome, owner, operation, rest);
+      return 0;
+    }
+    const ghArgs = operation === "api" ? args : ["pr", ...args];
+    const command = passe.commandIn?.(owner.cwd, ["gh", ...ghArgs]) ?? { cwd: owner.cwd, argv: ["gh", ...ghArgs] };
+    if (command.argv[0] === "gh") command.argv[0] = ghBinary() ?? "gh";
+    const creating = operation === "create" && !rest.some(arg => ["--dry-run", "--web", "-w", "--help", "-h"].includes(arg));
+    const { code, stdout } = await run(command, creating);
+    if (!code && creating) {
+      const url = stdout.trim().split("\n").at(-1)?.trim();
+      try {
+        recordLinks(passe.taskHome, owner, "attach", [url ?? ""]);
+      } catch {
+        throw new Error("GitHub reported success but the PR link was not saved. Check the created PR and run passe pr attach <URL>.");
+      }
+    }
+    return code;
+  },
+};
+
+export const cli = [prCli, mergeCli];

@@ -196,24 +196,25 @@ Install with `passe plugin install axkirillov/passe-plugins park-working`. Right
 
 [Run tasks in another machine](machines/README.md), route repositories to its worktrees and optionally tell the agent which environment it is using when the task starts.
 
-## merge
+## PR ledger
 
-Provides `passe merge '<command>' --message <file.md>`, the merge ask card, and the `merge` agent
-skill.
+Install or update the `merge` package. Its name, key settings, pending cards and `passe merge '<command>' --message <file.md>` alias stay compatible with previous installations.
 
-- For remote sessions, include the full PR URL in the command, for example
-  `gh pr merge https://github.com/owner/repo/pull/7 --squash`. The host cannot reliably read
-  the remote worktree’s current branch. Local sessions can omit the URL to use the current branch.
+Use `passe pr` for GitHub PR operations. For example, `passe pr create --fill` runs in the calling session's checkout and links the resulting PR. Other ordinary subcommands such as `view`, `checks`, `edit` and `review` pass through to GitHub CLI without claiming ownership. Use `passe pr api` for REST and GraphQL operations on PRs. The `pr-ledger` skill explains this workflow.
+
+- `passe pr attach <URL>...` links existing PRs, including work already in progress. `passe pr detach <URL>...` removes links without changing GitHub. Both use full github.com pull request URLs.
+- `passe pr links` prints one URL per line. Each event in `~/.task/pr-ledger/` identifies the session. Links follow the task across handoffs and parking. Sessions without a task have separate ledgers. Line reads these files locally on builds with the pullRequests capability.
+- `passe pr merge https://github.com/owner/repo/pull/7 --squash --message <file.md>` links the PR and opens a merge card. Choose the repository's merge method or omit the flag to use the GitHub CLI default.
 - Before opening a card, the CLI reads every linked PR or the local branch’s PR.
   If any lookup fails or a PR is closed or in draft, the session gets the error directly.
   The card uses the titles and head commits from that lookup.
 - **Merge** (`⌘M`) closes the card, verifies no new commits arrived, runs the merge command in the
   session's worktree under Activity, verifies GitHub merged every PR, and returns the result to the
-  waiting `passe merge` call.
+  waiting `passe pr merge` call.
 - **Not yet** (`⌘Y`) sends the card document back with any inline edits, or `the user replied with "not yet"`.
 - **Diff** (`⌘D`) runs `gh pr diff` and hands the patch to the installed diff review plugin
   (`passe plugin install axkirillov/passe/plugins/diff-review` does it with relay). Editing and
-  accepting the diff closes the merge card and sends the diff edits back to `passe merge`; accepting
+  accepting the diff closes the merge card and sends the diff edits back to `passe pr merge`; accepting
   without edits or closing returns to the merge card. Without a diff review plugin there is no
   Diff button.
 - **Open PR** (`⌘O`) opens each PR in the browser.
