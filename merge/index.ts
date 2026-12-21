@@ -11,7 +11,7 @@ export type AskCardButton = { id: string; label: string; key?: string; tone?: "p
 export type AskCardFace = { heading: string; subtitle?: string; subtitleKind?: "command"; buttons: AskCardButton[]; trouble?: string };
 export type AskCardResult = { ok: true } | { ok: false; why: string };
 export type AskCardRunResult = { ok: true; note: string } | { ok: false; why: string };
-export type AskCardRelayResult = { edited: true; diff: string } | { edited: false } | { error: string };
+export type DiffReviewResult = { edited: true; diff: string } | { edited: false } | { error: string };
 export type AskCardActivity = { title: string; detail: string; doneTitle: string };
 export type AskCardSession = { sessionId: string; cwd: string; worktree: string; named?: string };
 export type AskCardContext = {
@@ -24,7 +24,7 @@ export type AskCardContext = {
   decline(): Promise<AskCardResult>;
   complete(run: () => Promise<AskCardRunResult>, activity: AskCardActivity): Promise<AskCardResult>;
   openUrl(url: string): void;
-  openRelay(options: { content: string; name?: string; cwd?: string }): Promise<AskCardRelayResult>;
+  reviewDiff?(options: { content: string; name?: string; cwd?: string }): Promise<DiffReviewResult>;
   replyAndClose(text: string): Promise<AskCardResult>;
 };
 export type AskCardInstance = {
@@ -223,7 +223,7 @@ export async function readPrDiffs(
 export function mergeFace(
   reading: MergeReading,
   command?: string,
-  options: { diffing?: boolean; trouble?: string } = {},
+  options: { diffing?: boolean; trouble?: string; canDiff?: boolean } = {},
 ): AskCardFace {
   const urls = mergePrUrls(reading, command);
   const diffing = !!options.diffing;
@@ -247,11 +247,11 @@ export function mergeFace(
       label: "Not yet",
       disabled: reading === "merging",
     },
-    {
+    ...(options.canDiff === false ? [] : [{
       id: "diff",
       label: diffing ? "Diff…" : "Diff",
       disabled: reading === "merging" || diffing,
-    },
+    }]),
     {
       id: "open",
       label: urls.length > 1 ? "Open PRs" : "Open PR",
@@ -299,7 +299,7 @@ export function openMergeCard(
   }
 
   return {
-    face: () => mergeFace(reading, command, { diffing, trouble }),
+    face: () => mergeFace(reading, command, { diffing, trouble, canDiff: !!ctx.reviewDiff }),
     dispose() {
       disposed = true;
     },
@@ -314,6 +314,8 @@ export function openMergeCard(
       }
       if (buttonId === "diff") {
         if (diffing) return { ok: true };
+        const reviewDiff = ctx.reviewDiff;
+        if (!reviewDiff) return { ok: false, why: "No installed plugin reviews diffs." };
         const session = await ctx.session();
         if (!session) return { ok: false, why: "That session is gone." };
         diffing = true;
@@ -325,7 +327,7 @@ export function openMergeCard(
           const name = typeof reading === "object" && reading.ok && reading.prs.length === 1
             ? `pr-${reading.prs[0]!.number}-diff.md`
             : "pr-diff.md";
-          const result = await ctx.openRelay({ content, name, cwd: session.cwd });
+          const result = await reviewDiff({ content, name, cwd: session.cwd });
           if ("error" in result) {
             trouble = result.error;
             return { ok: false, why: result.error };

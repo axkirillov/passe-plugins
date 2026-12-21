@@ -22,7 +22,7 @@ Do not push to the PR while the merge card is open; any new commit invalidates t
 ## Card behavior and outcomes
 
 - Passe records the head commit of every linked PR when the card opens and verifies before running `⌘M` that no new commits arrived.
-- Pressing `⌘D` opens the PR diff in a Relay document; if the user edits and accepts it, the merge card closes and their edits return to the session.
+- With a diff review plugin installed, pressing `⌘D` opens the PR diff for review; if the user edits and accepts it, the merge card closes and their edits return to the session. Without one the card has no Diff button.
 - Otherwise `passe merge` waits until the command finishes and GitHub shows the PR merged.
 
 | Output | Exit | Next step |
