@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lineContribution, wakeCondition } from "./index.ts";
+import { note } from "./contract/task.js";
 import { requests } from "./requests.ts";
 
 const home = mkdtempSync(join(tmpdir(), "relay-extension-"));
@@ -27,6 +28,10 @@ try {
   assert.equal(wakeCondition.status(record), "ready");
   assert.match(wakeCondition.message(record), /\+yes/);
   assert.equal(requests.history.list()[0].id, id);
+  note(home, id);
+  const rounds = requests.history.rounds(home);
+  assert.equal(rounds[0].id, id);
+  assert.equal(rounds[0].at.getHours(), 15);
   const groups = lineContribution.groups({ sessions: [
     { sessionId: "x", bucket: "needsYou", request: { round: id } },
     { sessionId: "y", bucket: "needsYou" },

@@ -6,7 +6,7 @@ import { relayHome, rehearsing, tasksDir, windowFile } from "./contract/paths.js
 import { line, readLine, documentName } from "./contract/queue.js";
 import { marked, flip } from "./contract/priority.js";
 import { holdScreen, noteClosed, stillHere } from "./contract/presence.js";
-import { rounds } from "./contract/task.js";
+import { taskDir } from "./contract/task.js";
 import { relays, relaysSliced, relaysFiledUnder, answerOf, outcomeOf, stamped, opened } from "./history.ts";
 import { answersPrompt, unreadAnswers, acceptedAt } from "./answers.ts";
 import { serveRead, relayPath, relayBin } from "./reader.ts";
@@ -51,6 +51,14 @@ function when(value: unknown): number | undefined {
   if (typeof value !== "string") return undefined;
   const at = Date.parse(value);
   return Number.isFinite(at) ? at : undefined;
+}
+
+function rounds(task: string) {
+  try {
+    return readdirSync(taskDir(task)).filter(stamped).sort().map(id => ({ id, at: opened(id) }));
+  } catch {
+    return [];
+  }
 }
 
 function queue(windows: Window[]): Span[] {
