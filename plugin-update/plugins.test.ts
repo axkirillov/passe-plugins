@@ -33,7 +33,12 @@ for (const name of ["plugin-update", "another"]) {
 }
 mkdirSync(join(root, "local"));
 writeFileSync(join(root, "local", ".passe-plugin.json"), '{"kind":"local"}');
+mkdirSync(join(root, "line"));
+writeFileSync(join(root, "line", ".passe-plugin.json"), JSON.stringify({
+  kind: "git", source: "https://github.com/axkirillov/passe.git", subpath: "plugins/line", managedByInit: true,
+}));
 const groups = installed(root);
+assert.ok(![...groups.values()].flat().some(plugin => plugin.name === "line"), "the app owns updates for init.ts defaults");
 assert.deepEqual([...groups.keys()], [repo]);
 const [other, self] = groups.get(repo)!;
 assert.equal(change(other, build), undefined);

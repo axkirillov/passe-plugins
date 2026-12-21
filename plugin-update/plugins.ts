@@ -26,7 +26,8 @@ export function installed(root: string) {
     if (!/^[\w][\w.-]*$/.test(name)) continue;
     const dir = join(root, name);
     if (!existsSync(join(dir, record)) || !lstatSync(dir).isDirectory()) continue;
-    const { source, kind, subpath } = JSON.parse(readFileSync(join(dir, record), "utf8"));
+    const { source, kind, subpath, managedByInit } = JSON.parse(readFileSync(join(dir, record), "utf8"));
+    if (managedByInit === true) continue;
     if (kind !== "git" || typeof source !== "string" || typeof subpath !== "string") continue;
     const repo = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(source)?.[1];
     if (!repo || !subpath.split("/").every(part => /^[\w][\w.-]*$/.test(part)) || subpath.split("/").at(-1) !== name) continue;
