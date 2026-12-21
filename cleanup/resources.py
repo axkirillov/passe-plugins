@@ -18,9 +18,11 @@ from pathlib import Path
 
 
 HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
-GUEST = sys.platform == 'linux' and HOME == Path('/home/aleksandr_kirillov') and Path('/Users/aleksandr.kirillov/.task/tasks').is_dir()
-HOST = Path('/Users/aleksandr.kirillov') if GUEST else HOME
-TASKS = (HOST / '.task/tasks').resolve()
+SHARED_HOME = Path('/Users/aleksandr.kirillov')
+GUEST = sys.platform == 'linux' and HOME == Path('/home/aleksandr_kirillov') and any((SHARED_HOME / folder / 'tasks').is_dir() for folder in ('.passe', '.task'))
+HOST = SHARED_HOME if GUEST else HOME
+PASSE = HOST / '.passe'
+TASKS = ((PASSE if PASSE.exists() else HOST / '.task') / 'tasks').resolve()
 TREES = HOME / 'development/worktrees'
 REPOS = HOME / 'development/repos'
 PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'

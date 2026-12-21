@@ -12,7 +12,7 @@ export function requireHook(entries: any[], cwd: string) {
   const entry = entries.find(e => e.cwd === cwd);
   if (!entry || entry.errors.length || !entry.hooks.some((h: any) => h.eventName === "preToolUse" && h.enabled && h.command === hookCommand &&
     h.source === "sessionFlags" && ["trusted", "managed"].includes(h.trustStatus))) {
-    throw new Error("Passe’s Codex guard is missing or untrusted. Review it with node ~/.task/plugins/provider/review.ts before starting a session.");
+    throw new Error("Passe’s Codex guard is missing or untrusted. Review it with node ~/.passe/plugins/provider/review.ts before starting a session.");
   }
 }
 

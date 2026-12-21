@@ -34,7 +34,7 @@ After both the test suite and the Codex contract pass on main, GitHub Actions pu
 
 If a plugin is missing from the latest release, Activity checks for its `index.ts` on `main`. While a GitHub Actions push run for that commit is queued or running, Activity quietly rechecks once a minute. Other plugins can still update. If the file is absent on `main` or the run ends without publishing the plugin, Activity reports the missing plugin. Only published builds supply updates.
 
-The updater compares files with the release tree, checks out the matching tag, verifies its full commit and validates the files before replacing changed plugins together per repository. It preserves installed `plugin.json` settings. With a Passe build that offers `settingsProblems`, it checks them against the new build's `settings.schema.json` and keeps the installed build of that repository when they do not fit. It records a hash of each installed file in `.passe-plugin.json`. A plugin whose files were edited in place since then is not updated, and the card lists the edited files; move the edits to the repository or reinstall to replace them. Plugins installed before the hashes existed have no record, so their local changes are replaced, including files removed upstream. Previous directories remain under `~/.task/plugin-backups/`. Edits during an update stop the swap and a failure rolls back that repository.
+The updater compares files with the release tree, checks out the matching tag, verifies its full commit and validates the files before replacing changed plugins together per repository. It preserves installed `plugin.json` settings. With a Passe build that offers `settingsProblems`, it checks them against the new build's `settings.schema.json` and keeps the installed build of that repository when they do not fit. It records a hash of each installed file in `.passe-plugin.json`. A plugin whose files were edited in place since then is not updated, and the card lists the edited files; move the edits to the repository or reinstall to replace them. Plugins installed before the hashes existed have no record, so their local changes are replaced, including files removed upstream. Previous directories remain under `~/.passe/plugin-backups/`. Edits during an update stop the swap and a failure rolls back that repository.
 
 ### Configuring tools
 
@@ -76,18 +76,18 @@ Install with `passe plugin install axkirillov/passe-plugins provider` on a Passe
 version 1 harness plugins. The folder name keeps the reviewed hook path stable. The harness
 ID is `codex`. It runs independently of Claude Code and pi. Use Node 24 or newer and a signed-in
 Codex CLI with its code-mode host. CI targets 0.177.4. Review the Passe PreToolUse hook with
-`node ~/.task/plugins/provider/review.ts` before first use. The driver checks hook trust and the
+`node ~/.passe/plugins/provider/review.ts` before first use. The driver checks hook trust and the
 sandbox before sending a work prompt.
 
 List the models Codex runs under `models` in this plugin's `plugin.json`, each with an `id`,
 `label`, the full `openai/` or `openai-codex/` `spec` and its `efforts`, and name the starting one
 in `default`. Model IDs must be unique across harnesses. Passe moves `"agent": "codex"` entries and
-`defaults.codex` from an old `~/.task/models.json` here once at startup. Set the expo independently.
+`defaults.codex` from an old `~/.passe/models.json` here once at startup. Set the expo independently.
 If you restrict `harnesses` in `passe.json`, include `codex` to enable launches and scheduled sync.
 `openai` and `drivers` (a driver per full spec, formerly `models`) apply only to older Passe builds.
 Keep the plugin installed to resume existing threads.
 
-Example settings in `~/.task/plugins/provider/plugin.json` follow.
+Example settings in `~/.passe/plugins/provider/plugin.json` follow.
 
 ```json
 {
@@ -115,28 +115,28 @@ By default, work sessions use workspace-write with shell networking off and appr
 }
 ```
 
-Set `codexHome` to give Passe its own Codex home on a platform, for example `"codexHome": {"darwin": "~/.codex-passe"}`. Keys are Node platform names; the session machine picks its own entry, and a platform without one keeps the default `~/.codex`. Passe threads then stay out of the ChatGPT app and Codex CLI on that machine. The new home needs its own sign-in and its own review of the hook: run `CODEX_HOME=~/.codex-passe codex login`, then `node ~/.task/plugins/provider/review.ts`, which uses the configured home. Preference sync still reads `~/.codex/config.toml`. Threads started in the old home resume only after their rollout files are copied to the same place under the new home's `sessions` folder.
+Set `codexHome` to give Passe its own Codex home on a platform, for example `"codexHome": {"darwin": "~/.codex-passe"}`. Keys are Node platform names; the session machine picks its own entry, and a platform without one keeps the default `~/.codex`. Passe threads then stay out of the ChatGPT app and Codex CLI on that machine. The new home needs its own sign-in and its own review of the hook: run `CODEX_HOME=~/.codex-passe codex login`, then `node ~/.passe/plugins/provider/review.ts`, which uses the configured home. Preference sync still reads `~/.codex/config.toml`. Threads started in the old home resume only after their rollout files are copied to the same place under the new home's `sessions` folder.
 
 Set `terminal` to a list of Passe task IDs to try the native Codex terminal on specific tasks, or `true` for all interactive Codex tasks. The default is `false`. This setting selects the interface independently of `reviewedWorkspace`, which applies to all Codex work sessions on their next launch. Remove `reviewedWorkspace` to return to the default permissions.
 
-The driver stores the thread ID and summary transcript under `~/.task/harnesses/codex/sessions`. It can resume old provider journals in their original location even when pi is disabled. Codex owns the full thread, including tool outputs. Existing conversations keep their driver. With the terminal enabled, the session host runs the Codex CLI from launch. Line attaches to the existing terminal, so closing the viewer leaves the conversation running. The CLI connects through a private, single-client Unix socket. Passe owns the thread, model, effort, approval policy and tools. Commands to switch threads, run direct shell commands or change these settings are unavailable. Use a handoff to switch an existing run. Without a terminal, the progress display accepts pasted prompts. A message during work can steer the current turn. A pending Relay still waits for a reply. `passe_relay` waits for edits, `passe_background` notifies the thread after a read-only sandboxed job, and `passe_action` handles lifecycle commands. Expo uses a read-only thread with `passe_route` for routing and no shell. The plugin and CLI must be available on the machine that runs the session.
+The driver stores the thread ID and summary transcript under `~/.passe/harnesses/codex/sessions`. It can resume old provider journals in their original location even when pi is disabled. Codex owns the full thread, including tool outputs. Existing conversations keep their driver. With the terminal enabled, the session host runs the Codex CLI from launch. Line attaches to the existing terminal, so closing the viewer leaves the conversation running. The CLI connects through a private, single-client Unix socket. Passe owns the thread, model, effort, approval policy and tools. Commands to switch threads, run direct shell commands or change these settings are unavailable. Use a handoff to switch an existing run. Without a terminal, the progress display accepts pasted prompts. A message during work can steer the current turn. A pending Relay still waits for a reply. `passe_relay` waits for edits, `passe_background` notifies the thread after a read-only sandboxed job, and `passe_action` handles lifecycle commands. Expo uses a read-only thread with `passe_route` for routing and no shell. The plugin and CLI must be available on the machine that runs the session.
 
 ## error-ledger
 
-Tracks failures handed to an `errorAction` plugin in `~/.task/error-ledger.json` and shows one quiet
+Tracks failures handed to an `errorAction` plugin in `~/.passe/error-ledger.json` and shows one quiet
 `↻` *being handled in …* card per session under Activity.
 
 - Suppresses repeat occurrences of the same error id while it is in the ledger and counts them on
   the card as *came back N×*.
 - Offers **go to it** for the handling session and a **dismiss** button that removes the entry from
-  `~/.task/error-ledger.json` and removes the card from Activity so it stays gone across restarts
+  `~/.passe/error-ledger.json` and removes the card from Activity so it stays gone across restarts
   and future occurrences show up as fresh failures.
 - Automatically settles the entry and removes the card when the handling session finishes via Done.
 - Restores open ledger entries when Activity loads.
 
 ## worktrees
 
-Install with `passe plugin install axkirillov/passe-plugins worktrees`. After Passe creates, restores or rebuilds a local worktree, the plugin links files and folders from the main repository into it. List them in `~/.task/plugins/worktrees/plugin.json`:
+Install with `passe plugin install axkirillov/passe-plugins worktrees`. After Passe creates, restores or rebuilds a local worktree, the plugin links files and folders from the main repository into it. List them in `~/.passe/plugins/worktrees/plugin.json`:
 
 ```json
 {
@@ -161,14 +161,14 @@ Linking on a machine is left to the `machines` plugin, which uses the same linki
 
 Install with `passe plugin install axkirillov/passe-plugins usage` to show the Limits pane and enable `passe --usage`. Requires a Passe build with the `usage` hook. Claude reads subscription limits using the macOS keychain; Codex asks pi for its OAuth bearer and reads its subscription windows. Gemini totals direct Google costs from local pi transcripts; it makes no network call. The plugin does not pause or signal sessions.
 
-Choose which sources to read in `~/.task/plugins/usage/plugin.json`. The default is `{"providers":["claude","codex","gemini"]}`. List only the providers you want, or use `[]` for none. Edits apply to the open pane and the next CLI call. Disabled providers are not polled or shown, even when cached.
+Choose which sources to read in `~/.passe/plugins/usage/plugin.json`. The default is `{"providers":["claude","codex","gemini"]}`. List only the providers you want, or use `[]` for none. Edits apply to the open pane and the next CLI call. Disabled providers are not polled or shown, even when cached.
 
 The plugin also gives passe the prices for the token usage view's costs (the `prices` capability).
 They are `prices` in the same file: dollars per million tokens for each model, as `input`, `output`,
 `cacheRead`, `cacheWrite5m` and `cacheWrite1h`. A model takes the price of its own name or of the
 longest name it starts with. Edit them under **Task ▸ Plugin Settings… ▸ usage**. A new install
 ships the current Claude prices; updates keep an installed `plugin.json`, so add `prices` there on an
-older installation, for example from an old `~/.task/prices.json`.
+older installation, for example from an old `~/.passe/prices.json`.
 
 Claude and Codex poll independently, usually every five minutes and every minute near a limit. Failures back off and preserve the last usable numbers. The CLI reuses each provider’s entry in `~/.relay/usage.json` for ten minutes. Credentials stay in memory and never enter the cache. Removing the plugin stops these reads and hides Limits, without changing per-task token reports.
 
