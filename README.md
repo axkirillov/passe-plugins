@@ -179,19 +179,6 @@ starts one session with the failures in its task.
 
 The worktree is named `fix-<title>-<MMDD-HHMMSS>`, or `fix-N-failures-<MMDD-HHMMSS>` for several.
 
-## line-keys
-
-Press `⌘F` (`Ctrl+Shift+F` off macOS) to navigate the session line. Press the letter shown on a
-session group to switch to it. Navigation stays active. Each visible group takes the first unused
-letter in its label, in display order. Rows get `1`–`9`, then the remaining letters. Press a row's
-key to open its menu. `Escape` backs out of the menu first; outside a menu it releases the line.
-
-## line-switcher
-
-Adds **Switch to** to a live session’s row menu. Choose a family, a model version and an effort, or take an alias directly. The menu is the same on all harness rows. Claude models also have a **with Chrome** choice when the session has a pane.
-
-Edit `~/.task/plugins/line-switcher/plugin.json` to change the menu. `families` maps each family name to an ordered list of model IDs from the harness plugins' settings, for example `"GPT": ["astra", "sol"]`. The plugin reads it each time the menu opens. IDs absent from the catalog are skipped; models not assigned to a family stay under **Other models**. Model specs, effort levels and aliases still come from the shared model catalog. Removing the plugin removes the switcher, not the parked-session or new-task picker.
-
 ## park-working
 
 Install with `passe plugin install axkirillov/passe-plugins park-working`. Right-click **Working** and choose **Park all** to ask every session in that group to write its handoff and park, including triage workflows. Other groups are untouched. Activity reports how many requests were sent and names any sessions that could not be asked. Requires a Passe build with `lineButton` support.
