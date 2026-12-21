@@ -11,6 +11,7 @@ const record = ".passe-plugin.json";
 type Entry = { path: string; sha: string; mode: string; type: string };
 type Plugin = { name: string; dir: string; source: string; repo: string; subpath: string };
 type Build = { tag: string; sha: string; files: Entry[] };
+type PushRun = { head_sha: string; status: string; conclusion: string | null };
 type Change = { plugin: Plugin; files: Entry[]; snapshot: string };
 type Fits = (dir: string) => string[];
 
@@ -80,14 +81,42 @@ function lookupFailure(error: unknown, now: number): { reason: string; retry?: t
   return { reason: "GitHub request failed", retry: true };
 }
 
-export async function published(repo: string): Promise<Build> {
-  const api = async (path: string) => JSON.parse(body(await run("gh", ["api", "--include", "repos/" + repo + "/" + path])));
-  const release = await api("releases/latest");
+async function github(repo: string, path: string) {
+  return JSON.parse(body(await run("gh", ["api", "--include", "repos/" + repo + "/" + path])));
+}
+
+async function tree(repo: string, sha: string, api: typeof github): Promise<Entry[]> {
+  const result = await api(repo, "git/trees/" + sha + "?recursive=1");
+  if (result.truncated || !Array.isArray(result.tree)) throw new InvalidBuild("incomplete release tree");
+  return result.tree;
+}
+
+export async function published(repo: string, api = github): Promise<Build> {
+  const release = await api(repo, "releases/latest");
   const { tag_name: tag, target_commitish: sha } = release;
   if (release.prerelease || release.draft || !/^[a-f0-9]{40}$/.test(sha) || tag !== "build-" + sha.slice(0, 7)) throw new InvalidBuild("unrecognized build");
-  const tree = await api("git/trees/" + sha + "?recursive=1");
-  if (tree.truncated || !Array.isArray(tree.tree)) throw new InvalidBuild("incomplete release tree");
-  return { tag, sha, files: tree.tree };
+  return { tag, sha, files: await tree(repo, sha, api) };
+}
+
+async function pendingPlugins(repo: string, build: Build, group: Plugin[], api: typeof github): Promise<Plugin[] | "recheck"> {
+  const paths = new Set(build.files.map(file => file.path));
+  const missing = group.filter(plugin => !paths.has(plugin.subpath + "/index.ts"));
+  if (!missing.length) return [];
+
+  const head = await api(repo, "git/ref/heads/main");
+  const sha = head.object?.sha;
+  if (!/^[a-f0-9]{40}$/.test(sha)) throw new InvalidBuild("unrecognized main commit");
+  if (sha === build.sha) return [];
+  const files = await tree(repo, sha, api);
+  const added = missing.filter(plugin => files.some(file => file.path === plugin.subpath + "/index.ts" &&
+    file.type === "blob" && ["100644", "100755"].includes(file.mode)));
+  if (!added.length) return [];
+
+  const { workflow_runs }: { workflow_runs: PushRun[] } = await api(repo, "actions/runs?branch=main&event=push&head_sha=" + sha);
+  const runs = workflow_runs.filter(run => run.head_sha === sha);
+  if (runs.some(run => ["queued", "in_progress", "pending", "waiting", "requested"].includes(run.status))) return added;
+  if (runs.some(run => run.conclusion === "success")) return "recheck";
+  return [];
 }
 
 function blob(file: string) {
@@ -221,7 +250,7 @@ function clock(time: number) {
   return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-export function checker(lookup = published, apply = install, waitToRetry = () => delay(10_000), now = Date.now) {
+export function checker(lookup = published, apply = install, waitToRetry = () => delay(10_000), now = Date.now, api = github) {
   let pausedUntil = 0;
   const paused = () => "GitHub rate limit reached, checking again at " + clock(pausedUntil);
   return async function plugins(home: string, passe?: Passe): Promise<Plan> {
@@ -229,23 +258,32 @@ export function checker(lookup = published, apply = install, waitToRetry = () =>
     const root = join(home, "plugins");
     const jobs: Job[] = [];
     const problems: string[] = [];
+    let pending = false;
     const retries = new Map<string, Plugin[]>();
     async function check(repo: string, group: Plugin[], canRetry: boolean) {
       if (now() < pausedUntil) {
         problems.push(repo + " (" + paused() + ")");
         return;
       }
-      let build: Build;
+      let build: Build | undefined;
       try {
-        build = await lookup(repo);
+        build = await lookup(repo, api);
+        const waiting = await pendingPlugins(repo, build, group, api);
+        if (waiting === "recheck") build = await lookup(repo, api);
+        else if (waiting.length) {
+          pending = true;
+          group = group.filter(plugin => !waiting.includes(plugin));
+        }
       } catch (error) {
         const { reason, retry, until } = lookupFailure(error, now());
         if (until) {
           pausedUntil = Math.max(pausedUntil, until);
           problems.push(repo + " (" + paused() + ")");
-        } else if (canRetry && retry) retries.set(repo, group);
-        else problems.push(repo + " (" + reason + ")");
-        return;
+        } else if (canRetry && retry) {
+          retries.set(repo, group);
+          return;
+        } else problems.push(repo + " (" + reason + ")");
+        if (!build) return;
       }
       const changes: Change[] = [];
       for (const plugin of group) {
@@ -256,9 +294,11 @@ export function checker(lookup = published, apply = install, waitToRetry = () =>
           problems.push(error instanceof EditedInPlace ? plugin.name + " (" + error.message + ")" : plugin.name);
         }
       }
-      if (changes.length) jobs.push({
-        labels: changes.map(item => item.plugin.name + " " + build.tag),
-        apply: () => apply(root, repo, build, changes, fits),
+      if (!changes.length) return;
+      const target = build;
+      jobs.push({
+        labels: changes.map(item => item.plugin.name + " " + target.tag),
+        apply: () => apply(root, repo, target, changes, fits),
       });
     }
     for (const [repo, group] of installed(root)) await check(repo, group, true);
@@ -266,7 +306,8 @@ export function checker(lookup = published, apply = install, waitToRetry = () =>
       if (now() >= pausedUntil) await waitToRetry();
       for (const [repo, group] of retries) await check(repo, group, false);
     }
-    return now() < pausedUntil ? { jobs, problems, retryAt: pausedUntil } : { jobs, problems };
+    if (now() < pausedUntil) return { jobs, problems, retryAt: pausedUntil };
+    return pending ? { jobs, problems, retryAt: now() + 60_000 } : { jobs, problems };
   };
 }
 

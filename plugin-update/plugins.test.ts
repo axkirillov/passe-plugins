@@ -125,6 +125,59 @@ for (const [failure, reason] of [
 }
 
 const start = Date.UTC(2026, 11, 18, 15, 0, 0);
+const head = "2".repeat(40);
+const oldTree = build.files.filter(file => file.path.startsWith(other.subpath + "/"));
+const duringRelease = { head_sha: head, status: "in_progress", conclusion: null };
+const finished = { head_sha: head, status: "completed", conclusion: "success" };
+const noRetry = async () => assert.fail("unexpected immediate retry");
+function publication(released = oldTree, main = build.files, runs: (typeof duringRelease | typeof finished)[] = [duringRelease], publishDuringCheck = false) {
+  const requests: string[] = [];
+  let latest = build.sha;
+  const check = checker(undefined, undefined, noRetry, () => start, async (project, path) => {
+    assert.equal(project, repo);
+    requests.push(path);
+    switch (path) {
+      case "releases/latest": return { tag_name: "build-" + latest.slice(0, 7), target_commitish: latest };
+      case "git/trees/" + build.sha + "?recursive=1": return { tree: released };
+      case "git/ref/heads/main": return { object: { sha: head } };
+      case "git/trees/" + head + "?recursive=1": return { tree: main };
+      case "actions/runs?branch=main&event=push&head_sha=" + head:
+        if (publishDuringCheck) latest = head;
+        return { workflow_runs: runs };
+      default: assert.fail(path);
+    }
+  });
+  return { check: () => check(home), requests, publish() { latest = head; } };
+}
+
+const gap = publication();
+assert.deepEqual(await gap.check(), { jobs: [], problems: [], retryAt: start + 60_000 });
+gap.publish();
+gap.requests.length = 0;
+const published = await gap.check();
+assert.deepEqual(published.problems, []);
+assert.equal(published.retryAt, undefined);
+assert.deepEqual(published.jobs.flatMap(job => job.labels), ["plugin-update build-2222222"]);
+assert.deepEqual(gap.requests, ["releases/latest", "git/trees/" + head + "?recursive=1"]);
+
+const race = await publication(oldTree, build.files, [finished], true).check();
+assert.deepEqual(race.problems, []);
+assert.deepEqual(race.jobs.flatMap(job => job.labels), ["plugin-update build-2222222"]);
+
+const absent = await publication(oldTree, oldTree).check();
+assert.deepEqual(absent, { jobs: [], problems: [self.name] });
+for (const runs of [[], [finished], [{ ...duringRelease, head_sha: build.sha }], [{ ...finished, conclusion: "failure" }]]) {
+  assert.deepEqual(await publication(oldTree, build.files, runs).check(), { jobs: [], problems: [self.name] });
+}
+const selfTree = build.files.filter(file => file.path.startsWith(self.subpath + "/"));
+const mixed = publication([], selfTree);
+assert.deepEqual(await mixed.check(), { jobs: [], problems: [other.name], retryAt: start + 60_000 });
+assert.equal(mixed.requests.length, 5);
+const sibling = await publication(selfTree).check();
+assert.deepEqual(sibling.jobs.flatMap(job => job.labels), ["plugin-update build-1111111"]);
+assert.deepEqual(sibling.problems, []);
+assert.equal(sibling.retryAt, start + 60_000);
+
 for (const [failure, cooldown] of [
   [{ stderr: "gh: API rate limit exceeded (HTTP 403)", stdout: "HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: " + (start / 1000 + 300) + "\r\n\r\n{}" }, 300_000],
   [{ stderr: "gh: Too Many Requests (HTTP 429)", stdout: "HTTP/2.0 429 Too Many Requests\nRetry-After: 30\nX-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: " + (start / 1000 + 900) + "\n\n{}" }, 30_000],
