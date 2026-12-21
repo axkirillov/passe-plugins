@@ -51,6 +51,19 @@ export const usage = {
   },
 };
 
+type ModelPrice = { input: number; output: number; cacheRead: number; cacheWrite5m: number; cacheWrite1h: number };
+
+export const prices = {
+  prices(settings: unknown): Record<string, ModelPrice> {
+    if (settings === undefined) return {};
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error("usage/plugin.json must be an object.");
+    const given = (settings as { prices?: unknown }).prices;
+    if (given === undefined) return {};
+    if (!given || typeof given !== "object" || Array.isArray(given)) throw new Error("usage/plugin.json: prices must be an object of models.");
+    return given as Record<string, ModelPrice>;
+  },
+};
+
 export function watchUsage(readers: Required<UsageReaders>, file: string, publish: Publish, providers: readonly ProviderName[] = providerNames) {
   const values: Usage = {};
   const timers = new Set<NodeJS.Timeout>();

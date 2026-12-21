@@ -60,3 +60,16 @@ assert.deepEqual(calls, ["codex", "codex"]);
 one.dispose();
 console.log("ok   provider selection gates cached output, fresh reads and live polling");
 console.log("ok   subscription limits and local spend refresh independently and stop together");
+
+{
+  const { prices } = await import("./index.ts");
+  const opus = { input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 };
+  assert.deepEqual(prices.prices(undefined), {});
+  assert.deepEqual(prices.prices({ providers: ["claude"] }), {});
+  assert.deepEqual(prices.prices({ providers: ["claude"], prices: { "claude-opus-5-5": opus } }), { "claude-opus-5-5": opus });
+  assert.throws(() => prices.prices([]), /must be an object/);
+  assert.throws(() => prices.prices({ prices: [] }), /prices must be an object of models/);
+  const shipped = JSON.parse(readFileSync(new URL("./plugin.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(prices.prices(shipped)), ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+  console.log("ok usage gives prices from its plugin.json");
+}
