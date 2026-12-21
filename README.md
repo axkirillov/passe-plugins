@@ -1,5 +1,21 @@
 # passe-plugins
 
+## Using the configuration
+
+My Passe setup lives in `init.ts`. I link this checkout at `~/.passe/config` and keep a
+single line in the local `~/.passe/init.ts` file.
+
+```ts
+export { default } from "./config/init.ts";
+```
+
+The script selects the Passe components by path and loads the other scripts from this checkout.
+Existing local installations of machines, provider, slack-post, usage and worktrees take
+precedence so the trusted hook and local settings keep their paths. Keep private settings and
+task data outside this repository. Restart Passe after editing an imported script.
+
+## Installing individual plugins
+
 Plugins for [passe](https://github.com/axkirillov/passe). Install plugins from this repository with
 `passe plugin install`:
 

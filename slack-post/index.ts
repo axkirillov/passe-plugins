@@ -24,7 +24,7 @@ export type Parent = { sender: string; text: string };
 export type Draft = { channel: string; thread?: string; where: string; parent?: Parent; file?: Attachment; text: string };
 export type Run = (argv: string[], input?: string) => Promise<{ code: number; out: string; err: string }>;
 
-export const usage = "usage: passe slack-post CHANNEL [THREAD_TS] [--file PATH] < message, or passe slack-post --rules";
+const usage = "usage: passe slack-post CHANNEL [THREAD_TS] [--file PATH] < message, or passe slack-post --rules";
 
 const expandHome = (path: string) => (path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
 
