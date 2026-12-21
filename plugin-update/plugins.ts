@@ -125,6 +125,10 @@ function blob(file: string) {
   return createHash("sha1").update("blob " + data.length + "\0").update(data).digest("hex");
 }
 
+function pythonBytecode(path: string) {
+  return /(?:^|\/)__pycache__\/[^/]+\.pyc$/.test(path);
+}
+
 function snapshot(dir: string, base = ""): string {
   const parts: string[] = [];
   for (const name of readdirSync(join(dir, base)).sort()) {
@@ -132,7 +136,10 @@ function snapshot(dir: string, base = ""): string {
     if (name === "node_modules" || name === ".git") continue;
     const file = join(dir, path);
     const stat = lstatSync(file);
-    if (stat.isDirectory()) parts.push(snapshot(dir, path));
+    if (stat.isDirectory()) {
+      const nested = snapshot(dir, path);
+      if (nested) parts.push(nested);
+    } else if (stat.isFile() && pythonBytecode(path)) continue;
     else if (stat.isFile()) parts.push(path + ":" + blob(file) + ":" + (stat.mode & 0o111));
     else throw new Error("Unexpected link in plugin.");
   }
@@ -146,7 +153,7 @@ function hashes(dir: string, base = ""): Record<string, string> {
     if (name === "node_modules" || name === ".git" || path === record || path === "plugin.json") continue;
     const stat = lstatSync(join(dir, path));
     if (stat.isDirectory()) Object.assign(found, hashes(dir, path));
-    else if (stat.isFile()) found[path] = createHash("sha256").update(readFileSync(join(dir, path))).digest("hex");
+    else if (stat.isFile() && !pythonBytecode(path)) found[path] = createHash("sha256").update(readFileSync(join(dir, path))).digest("hex");
   }
   return found;
 }
@@ -163,14 +170,14 @@ export function editedInPlace(dir: string): string[] {
   const { files } = JSON.parse(readFileSync(join(dir, record), "utf8"));
   if (!files || typeof files !== "object" || Array.isArray(files)) return [];
   const current = hashes(dir);
-  return [...new Set([...Object.keys(files), ...Object.keys(current)])].sort().filter(path => files[path] !== current[path]);
+  return [...new Set([...Object.keys(files), ...Object.keys(current)])].sort().filter(path => !pythonBytecode(path) && files[path] !== current[path]);
 }
 
 export function change(plugin: Plugin, build: Build): Change | undefined {
   const prefix = plugin.subpath + "/";
   const files = build.files.filter(file => file.path.startsWith(prefix) && file.type !== "tree")
     .map(file => ({ ...file, path: file.path.slice(prefix.length) }))
-    .filter(file => !/\.test\.(?:ts|mjs)$/.test(file.path) && !file.path.split("/").includes("node_modules"));
+    .filter(file => !pythonBytecode(file.path) && !/\.test\.(?:ts|mjs)$/.test(file.path) && !file.path.split("/").includes("node_modules"));
   if (!files.some(f => f.path === "index.ts")) throw new Error("Plugin missing from build.");
   const state = snapshot(plugin.dir);
   const settings = existsSync(join(plugin.dir, "plugin.json"));
