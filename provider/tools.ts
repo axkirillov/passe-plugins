@@ -12,10 +12,10 @@ function tool(name: string, description: string, key: string, array = false) {
     properties: { [key]: array ? { type: "array", items: { type: "string" } } : { type: "string" } } } };
 }
 
-export function tools(role: Launch["role"]) {
+export function tools(role: Launch["role"], relay?: string) {
   if (role === "expo") return [tool("passe_route", "Run the requested routing action. Supply the complete argv, including the executable, without a shell. Expand ~ first.", "argv", true)];
   return [
-    tool("passe_relay", "Show a local Markdown file to the user. Call alone. Wait for the returned diff before proceeding. No shell is needed.", "path"),
+    ...(relay ? [tool("passe_relay", "Show a local Markdown file to the user. Call alone. Wait for the returned diff before proceeding. No shell is needed.", "path")] : []),
     tool("passe_action", "Run a Passe handoff, phase done, park, archive or task done. Supply argv starting with passe. Call alone.", "argv", true),
     tool("passe_background", "Run a read-only command under the Codex sandbox. A completion notice with bounded output arrives automatically. Do not poll.", "command"),
   ];
@@ -82,7 +82,7 @@ export class Actions {
     if (method === "item/commandExecution/requestApproval" || method === "item/fileChange/requestApproval") return { decision: "decline" };
     if (method === "item/permissions/requestApproval") return { permissions: {}, scope: "turn" };
     if (method !== "item/tool/call") throw new Error("Unsupported request");
-    if (this.active || !tools(this.o.role).some(t => t.name === params.tool)) return result("Unsupported or concurrent Passe action.", false);
+    if (this.active || !tools(this.o.role, this.o.relay).some(t => t.name === params.tool)) return result("Unsupported or concurrent Passe action.", false);
     this.active = true;
     try {
       const input = params.arguments;

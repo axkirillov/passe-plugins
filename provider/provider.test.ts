@@ -64,6 +64,8 @@ assert.ok(routeAllowed(["passe", "start", "--repo", "/repo", "--create-work-tree
 assert.ok(!routeAllowed(["passe", "expo", "done", "--reason", "x"], ["passe start"]));
 assert.ok(!routeAllowed(["passe", "start", "--repo", "/repo", "--create-work-tree", "../task"], ["passe start"]));
 assert.ok(!routeAllowed(["twg", "delete"], ["twg"]));
+assert.equal(tools("session").some(t => t.name === "passe_relay"), false);
+assert.equal(tools("session", "/relay").some(t => t.name === "passe_relay"), true);
 assert.deepEqual(tools("expo").map(t => t.name), ["passe_route"]);
 const hook = { eventName: "preToolUse", source: "sessionFlags", enabled: true, trustStatus: "trusted", command: hookCommand };
 const entry = { cwd: process.cwd(), errors: [], hooks: [hook] };

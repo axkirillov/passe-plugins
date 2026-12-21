@@ -6,7 +6,7 @@ import { hasGoogleModel, read as readGemini } from "./gemini-usage.ts";
 import { sectionsOf } from "./sections.ts";
 import { askNearMs, hasUsage, latest, merge, nextAsk, plainSpend, read, sessionEta, share, trackSession, type Sample, type Usage, type UsageReaders } from "./usage.ts";
 
-type Context = { relayHome: string; taskHome: string; piSessionsDir: string; models(): readonly { agent: string; spec: string }[] };
+type Context = { relayHome?: string; taskHome: string; piSessionsDir: string; models(): readonly { agent: string; spec: string }[] };
 type Publish = (sections: ReturnType<typeof sectionsOf>) => void;
 
 function readers(ctx: Context): Required<UsageReaders> {
@@ -19,11 +19,11 @@ function readers(ctx: Context): Required<UsageReaders> {
 
 export const usage = {
   async read(ctx: Context) {
-    const values = await latest(Date.now(), readers(ctx), join(ctx.relayHome, "usage.json"), selectedProviders());
+    const values = await latest(Date.now(), readers(ctx), join(ctx.relayHome ?? ctx.taskHome, "usage.json"), selectedProviders());
     return { text: plainSpend(values), hasValues: hasUsage(values) };
   },
   watch(ctx: Context, publish: Publish) {
-    const file = join(ctx.relayHome, "usage.json");
+    const file = join(ctx.relayHome ?? ctx.taskHome, "usage.json");
     let selection: string | undefined;
     let live: ReturnType<typeof watchUsage> | undefined;
     function configure() {
