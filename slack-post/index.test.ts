@@ -71,7 +71,7 @@ const draft: Draft = { channel: "C1", thread: "1700000000.000100", where: "#feed
   const face = slackPostFace(draft);
   assert.equal(face.heading, "Reply in thread · #feed-alerts");
   assert.equal(face.subtitle, "Marvin: Is it up?");
-  assert.deepEqual(face.buttons.map((b) => b.id), ["send", "cancel"]);
+  assert.deepEqual(face.buttons.map(({ id, label }) => [id, label]), [["send", "Send"], ["skip", "Skip"], ["cancel", "Reject"]]);
   const withFile = slackPostFace({ channel: "C1", where: "#x", text: "hi", file: { path: "/f/a.csv", name: "a.csv", bytes: 2048 } });
   assert.equal(withFile.heading, "New message · #x");
   assert.equal(withFile.subtitle, "attaches a.csv (2 KB)");
@@ -83,6 +83,7 @@ function card(shown: string | undefined, data: unknown = draft) {
   const ctx: AskCardContext = {
     data,
     update: () => events.push("update"),
+    replyAndClose: async (text) => { events.push(text); return { ok: true }; },
     decline: async () => { events.push("decline"); return { ok: true }; },
     complete: async (run) => { events.push("complete"); ran.push(await run()); return { ok: true }; },
     text: async () => shown,
@@ -120,11 +121,16 @@ function card(shown: string | undefined, data: unknown = draft) {
   assert.equal(calls.length, 0);
 }
 
-{
-  const { ctx, events } = card("Der Feed läuft wieder.");
-  const instance = openSlackPostCard(ctx, () => ({ slack, rules: "" }), answers({}).run);
-  assert.deepEqual(await instance.press("cancel"), { ok: true });
-  assert.deepEqual(events, ["decline"]);
+for (const [button, reply] of [
+  ["skip", "Skipped. No Slack post needed. Continue the task."],
+  ["cancel", "Draft rejected. Nothing was sent. Wait for feedback before trying again."],
+] as const) {
+  const { run, calls } = answers({});
+  const { ctx, events } = card("edited draft");
+  const instance = openSlackPostCard(ctx, () => ({ slack, rules: "" }), run);
+  assert.deepEqual(await instance.press(button), { ok: true });
+  assert.deepEqual(events, [reply]);
+  assert.equal(calls.length, 0);
 }
 
 {
@@ -142,7 +148,7 @@ function card(shown: string | undefined, data: unknown = draft) {
   const instance = openSlackPostCard(ctx, () => ({ slack, rules: "" }), answers({}).run);
   assert.equal((await instance.press("send")).ok, false);
   assert.deepEqual(await instance.press("cancel"), { ok: true });
-  assert.deepEqual(events, ["decline"]);
+  assert.deepEqual(events, ["Draft rejected. Nothing was sent. Wait for feedback before trying again."]);
 }
 
 const dir = mkdtempSync(join(tmpdir(), "slack-post-test-"));

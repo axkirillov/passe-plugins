@@ -13,6 +13,7 @@ export type AskCardActivity = { title: string; detail: string; doneTitle: string
 export type AskCardContext = {
   data: unknown;
   update(face?: AskCardFace): void;
+  replyAndClose(text: string): Promise<AskCardResult>;
   decline(): Promise<AskCardResult>;
   complete(run: () => Promise<AskCardRunResult>, activity: AskCardActivity): Promise<AskCardResult>;
   text(): Promise<string | undefined>;
@@ -170,7 +171,8 @@ export function slackPostFace(draft: Draft, trouble?: string): AskCardFace {
     ...(notes.length && { subtitle: notes.join(" · ") }),
     buttons: [
       { id: "send", label: "Send", tone: "primary" },
-      { id: "cancel", label: "Cancel" },
+      { id: "skip", label: "Skip" },
+      { id: "cancel", label: "Reject" },
     ],
     ...(trouble && { trouble }),
   };
@@ -193,17 +195,18 @@ export function openSlackPostCard(ctx: AskCardContext, settings: () => Settings 
   let trouble: string | undefined = draft ? undefined : "This card has no draft to send.";
   let busy = false;
   const face = () =>
-    draft ? slackPostFace(draft, trouble) : { heading: "Slack post", buttons: [{ id: "cancel", label: "Cancel" }], ...(trouble && { trouble }) };
+    draft ? slackPostFace(draft, trouble) : { heading: "Slack post", buttons: [{ id: "cancel", label: "Reject" }], ...(trouble && { trouble }) };
   const show = () => ctx.update(face());
   return {
     face,
     async press(buttonId: string): Promise<AskCardResult> {
       if (busy) return { ok: true };
-      if (buttonId === "cancel") return ctx.decline();
-      if (buttonId !== "send") return { ok: false, why: `unknown slack-post button "${buttonId}".` };
-      if (!draft) return { ok: false, why: "This card has no draft to send." };
       busy = true;
       try {
+        if (buttonId === "skip" && draft) return await ctx.replyAndClose("Skipped. No Slack post needed. Continue the task.");
+        if (buttonId === "cancel") return await ctx.replyAndClose("Draft rejected. Nothing was sent. Wait for feedback before trying again.");
+        if (buttonId !== "send") return { ok: false, why: `unknown slack-post button "${buttonId}".` };
+        if (!draft) return { ok: false, why: "This card has no draft to send." };
         const shown = await ctx.text();
         if (shown === undefined) {
           trouble = "Passe cannot read the draft on screen, so nothing was sent. Update Relay and Passe.";

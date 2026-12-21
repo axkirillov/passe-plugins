@@ -258,7 +258,7 @@ draft unchanged.
   print the permalink. It finds its own credentials.
 - `rules` is the drafting guidance that `passe slack-post --rules` prints for sessions. It is empty
   in the shipped file.
-- `keys` maps the card's button IDs (`send`, `cancel`) to ⌘ letters. A button without an entry has
+- `keys` maps the card's button IDs (`send`, `skip`, `cancel`) to ⌘ letters. A button without an entry has
   no letter.
 - Before opening a card, the session's side looks up the channel or person and the parent message.
   It copies an attached file into the task home, so the host can upload it.
@@ -267,7 +267,9 @@ draft unchanged.
 - **Send** (`⌘S`) posts only if the document still holds the draft exactly. The post runs on the
   host under Activity, and `passe slack-post` prints the permalink. If you edited the draft, nothing
   is posted and the session gets your edits as a diff.
-- **Cancel** (`⌘Y`) posts nothing. It sends back any edits, or `the user replied with "not sent"`.
+- **Skip** tells the session to continue without a Slack post.
+- **Reject** (`⌘Y`) tells the session to wait for feedback before trying again. It keeps the
+  `cancel` ID so existing shortcuts still work. Both choices discard edits and post nothing.
 
 The plugin cannot stop a session from running the Slack CLI's own `post`. Deny that command in the
 harness settings.
