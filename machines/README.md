@@ -1,6 +1,6 @@
 # Machines
 
-Run a Passe task in a machine that has its own shell, Git checkout and worktrees. This plugin also tells Passe where repositories and worktrees live on the host. Install with `passe plugin install axkirillov/passe-plugins machines`. Configure `~/.task/plugins/machines/plugin.json` on the host:
+Run a Passe task in a machine that has its own shell, Git checkout and worktrees. This plugin also tells Passe where repositories and worktrees live on the host. Install with `passe plugin install axkirillov/passe-plugins machines`. Configure `~/.passe/plugins/machines/plugin.json` on the host:
 
 ```json
 {
@@ -21,7 +21,7 @@ Run a Passe task in a machine that has its own shell, Git checkout and worktrees
 
 `local` names the host's repository folder (`repos`) and worktree folder (`worktrees`), each starting with `/` or `~/`. Passe creates worktrees at `<worktrees>/<repo>/<name>` and finds a worktree's main checkout under `repos`. There is no default: without `local`, creating, reopening or routing a worktree fails and names the missing setting. `route` matches repository names under `local.repos`, in order. `*` matches within one path component. Unmatched repositories stay on the host. `run` is an argument vector that starts a command in the machine; `files` is the host view of its root. `shared` lists absolute directories with the same spelling on both sides. `env` sets variables for sessions on this machine. `launch` is an optional argument vector put in front of every session started on this machine, for example a sandbox wrapper. The wrapper must `exec` the command it is given, so the session keeps its process ID. Each machine needs `repos` and `worktrees`, its own repository and worktree folders, each starting with `/` or `~/`, where `~` is the machine's home.
 
-To run Relay fences in their worktree, set `fenceShell` in the host’s `~/.relay/config.json` to the **absolute path** of the installed `~/.task/plugins/machines/fence-shell` executable. It uses the same machine definitions as Passe. Under a machine’s mounted root it starts the machine’s `$SHELL` in the corresponding directory; elsewhere it runs the host shell. This requires Node with TypeScript support on the host and Python 3 on the machine. The transport must forward stdin until EOF so a stopped fence can clean up its guest processes. The fence itself has closed stdin. `relay --cwd <directory> <file.md>` selects a different directory without changing the document path.
+To run Relay fences in their worktree, set `fenceShell` in the host’s `~/.relay/config.json` to the **absolute path** of the installed `~/.passe/plugins/machines/fence-shell` executable. It uses the same machine definitions as Passe. Under a machine’s mounted root it starts the machine’s `$SHELL` in the corresponding directory; elsewhere it runs the host shell. This requires Node with TypeScript support on the host and Python 3 on the machine. The transport must forward stdin until EOF so a stopped fence can clean up its guest processes. The fence itself has closed stdin. `relay --cwd <directory> <file.md>` selects a different directory without changing the document path.
 
 ## Guest tools
 
