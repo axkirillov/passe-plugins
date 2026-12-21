@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import init from "../init.ts";
@@ -16,6 +17,16 @@ function selected() {
   return paths;
 }
 try {
+  const entry = join(home, "init.ts");
+  symlinkSync(join(import.meta.dirname, ".."), join(home, "config"), "dir");
+  writeFileSync(entry, 'export { default } from "./config/init.ts";');
+  const useConfig = createRequire(entry)(entry).default;
+  const paths: string[] = [];
+  const use = (folder: string) => paths.push(folder);
+  useConfig({ use });
+  assert.deepEqual(paths, []);
+  useConfig({ home, use });
+  assert.deepEqual(paths, selected());
   assert.ok(selected().includes("./config/provider"));
   for (const name of ["provider", "machines", "worktrees", "slack-post", "usage"]) {
     mkdirSync(join(home, "plugins", name), { recursive: true });
