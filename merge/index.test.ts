@@ -207,7 +207,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   assert.equal(viewCount, 0);
   ready.dispose?.();
 
-  const card = openMergeCard(ctx, { runGh, runShell, merging: new Set() });
+  const card = openMergeCard(ctx, { runGh, runShell });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(card.face().heading, "Merge PR #7? Add diff button");
 
@@ -228,7 +228,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
 
   const { reviewDiff: _reviewDiff, ...withoutReview } = ctx;
   const plainGh: RunGh = async () => JSON.stringify(pr7);
-  const plain = openMergeCard(withoutReview, { runGh: plainGh, runShell, merging: new Set() });
+  const plain = openMergeCard(withoutReview, { runGh: plainGh, runShell });
   assert.equal(plain.face().buttons.some((b) => b.id === "diff"), false);
   assert.deepEqual(await plain.press("diff"), { ok: false, why: "No installed plugin reviews diffs." });
   plain.dispose?.();
@@ -238,6 +238,13 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
 
   assert.deepEqual(await card.press("merge"), { ok: true });
   assert.ok(completedRun);
+  const firstRun = completedRun!;
+  completedRun = undefined;
+  const sameWorktree = openMergeCard(ctx, { runGh, runShell });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(await sameWorktree.press("merge"), { ok: true }, "a running merge in the same worktree does not block another card");
+  assert.ok(completedRun);
+  completedRun = firstRun;
   const mergeResult = await completedRun!();
   assert.deepEqual(mergeResult, { ok: true, note: "#7 merged.\nsquashed" });
 }

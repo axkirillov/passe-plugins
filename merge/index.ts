@@ -46,7 +46,6 @@ export type PrDiff = { label: string; url?: string; patch: string };
 export const mergeUsage = "usage: passe pr merge <URL> [--squash|--merge|--rebase] --message <file.md>";
 
 const prLink = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
-const mergingWorktrees = new Set<string>();
 
 function executable(path: string): boolean {
   try {
@@ -271,11 +270,10 @@ export function mergeFace(
 
 export function openMergeCard(
   ctx: AskCardContext,
-  deps: { runGh?: RunGh; runShell?: RunShell; merging?: Set<string> } = {},
+  deps: { runGh?: RunGh; runShell?: RunShell } = {},
 ): AskCardInstance {
   const runGh = deps.runGh ?? defaultRunGh;
   const runShell = deps.runShell ?? defaultRunShell;
-  const activeMerges = deps.merging ?? mergingWorktrees;
   const command = commandOf(ctx.data);
   const prs = (ctx.data as { prs?: unknown } | undefined)?.prs;
   let reading: MergeReading = !command
@@ -360,14 +358,7 @@ export function openMergeCard(
           refresh();
           return { ok: false, why: "That session is gone." };
         }
-        if (activeMerges.has(session.cwd)) {
-          const why = "A merge is already in progress for this worktree.";
-          trouble = why;
-          refresh();
-          return { ok: false, why };
-        }
         const prs = reading.prs;
-        activeMerges.add(session.cwd);
         reading = "merging";
         trouble = undefined;
         refresh();
@@ -377,8 +368,6 @@ export function openMergeCard(
               return await runMerge(session.cwd, command, prs, runGh, runShell);
             } catch (e) {
               return { ok: false, why: `Merge did not complete; check GitHub before retrying: ${e instanceof Error ? e.message : String(e)}` };
-            } finally {
-              activeMerges.delete(session.cwd);
             }
           },
           { title: "Merging", detail: command, doneTitle: "Merged" },
