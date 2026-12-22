@@ -204,7 +204,11 @@ export function openSlackPostCard(ctx: AskCardContext, settings: () => Settings 
       busy = true;
       try {
         if (buttonId === "skip" && draft) return await ctx.replyAndClose("Skipped. No Slack post needed. Continue the task.");
-        if (buttonId === "cancel") return await ctx.replyAndClose("Draft rejected. Nothing was sent. Wait for feedback before trying again.");
+        if (buttonId === "cancel") {
+          const shown = draft ? await ctx.text() : undefined;
+          if (draft && shown !== undefined && !sameText(shown, draft.text)) return await ctx.decline();
+          return await ctx.replyAndClose("Draft rejected. Nothing was sent. Wait for feedback before trying again.");
+        }
         if (buttonId !== "send") return { ok: false, why: `unknown slack-post button "${buttonId}".` };
         if (!draft) return { ok: false, why: "This card has no draft to send." };
         const shown = await ctx.text();

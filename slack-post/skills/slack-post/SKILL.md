@@ -28,8 +28,8 @@ MSG
 ## Outcomes
 
 - `passe: <permalink>`, exit 0: the message was posted.
-- A diff of your draft: the user edited it and nothing was posted. Start from their text: follow any instruction in it (such as "shorter" or "don't send"), otherwise keep their wording, fix typos, grammar and punctuation without changing meaning, and request a new post. If they restore their original wording, keep it.
+- A diff of your draft: the user edited it and nothing was posted, whether they pressed Send or Reject. Start from their text: follow any instruction in it (such as "shorter" or "don't send"), otherwise keep their wording, fix typos, grammar and punctuation without changing meaning, and request a new post. If they restore their original wording, keep it.
 - **Skip** returns `Skipped. No Slack post needed. Continue the task.` Continue without requesting another post.
-- **Reject** returns `Draft rejected. Nothing was sent. Wait for feedback before trying again.` Wait for the user's feedback before revising or requesting another post.
+- **Reject** on an unedited draft returns `Draft rejected. Nothing was sent. Wait for feedback before trying again.` Wait for the user's feedback before revising or requesting another post.
 - If you receive `the user replied with "not sent"`, do not ask again unless the user requests it.
 - `passe: <error>`, exit 1: posting failed. Report it and do not retry automatically, because Slack may have received part of it.
