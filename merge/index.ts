@@ -409,6 +409,7 @@ export const mergeCli = {
 };
 
 export const askCard = {
+  wakeOnAnswer: true,
   kind: "merge",
   open: (ctx: AskCardContext) => openMergeCard(ctx),
 };

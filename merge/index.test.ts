@@ -305,6 +305,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
       },
     ]);
     assert.equal(askCard.kind, "merge");
+    assert.equal(askCard.wakeOnAnswer, true);
     assert.deepEqual(pullRequests(remote.caller(), tmp), [{ number: 7, url: pr7.url }]);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
