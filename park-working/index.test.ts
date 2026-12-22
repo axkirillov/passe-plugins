@@ -12,3 +12,16 @@ assert.deepEqual(await lineButton.run([
   ready("two"),
   { worktree: "three", async park() { return { ok: false, why: "three is already parking" }; } },
 ]), { ok: false, why: "Asked 1 working session to park.\none: pane gone\nthree is already parking" });
+
+const refused = (worktree: string, why: string) => ({ worktree, async park() { return { ok: false as const, why }; } });
+const closing = refused("one", "one: Closing — waiting for its note.");
+const moved = refused("two", "two is no longer in this group.");
+assert.deepEqual(await lineButton.run([...Array.from({ length: 7 }, (_, i) => ready(String(i))), closing, moved]), {
+  ok: true,
+  note: "Asked 7 working sessions to park.\nSkipped 2.\none: Closing — waiting for its note.\ntwo is no longer in this group.",
+});
+const stalled = "three: It stopped without writing its note.";
+assert.deepEqual(await lineButton.run([closing, refused("three", stalled)]), {
+  ok: false,
+  why: `Asked 0 working sessions to park.\nSkipped 1.\none: Closing — waiting for its note.\n${stalled}`,
+});

@@ -7,12 +7,29 @@ export const lineButton = {
   async run(rows: readonly Row[]): Promise<Result> {
     if (!rows.length) return { ok: true, note: "No working sessions to park." };
     const results = await Promise.all(rows.map(async row => {
-      try { return await row.park(); }
-      catch (error) { return { ok: false as const, why: `${row.worktree}: ${error instanceof Error ? error.message : String(error)}` }; }
+      try {
+        const result = await row.park();
+        if (result.ok) return result;
+        const name = row.worktree;
+        if ([
+          `${name} is no longer in this group.`,
+          `${name}: Closing — waiting for its note.`,
+          `${name}: Archiving — waiting for its note.`,
+          `${name}: Parking — waiting for its note.`,
+          `${name}: Scheduling — waiting for its note and condition.`,
+        ].includes(result.why)) return { skipped: result.why };
+        return result;
+      } catch (error) { return { ok: false as const, why: `${row.worktree}: ${error instanceof Error ? error.message : String(error)}` }; }
     }));
-    const failures = results.flatMap(result => result.ok ? [] : [result.why]);
-    const asked = rows.length - failures.length;
-    const note = `Asked ${asked} working ${asked === 1 ? "session" : "sessions"} to park.`;
+    const skipped: string[] = [];
+    const failures: string[] = [];
+    for (const result of results) {
+      if ("skipped" in result) skipped.push(result.skipped);
+      else if (!result.ok) failures.push(result.why);
+    }
+    const asked = rows.length - failures.length - skipped.length;
+    const summary = `Asked ${asked} working ${asked === 1 ? "session" : "sessions"} to park.`;
+    const note = [summary, ...(skipped.length ? [`Skipped ${skipped.length}.`, ...skipped] : [])].join("\n");
     return failures.length ? { ok: false, why: [note, ...failures].join("\n") } : { ok: true, note };
   },
 };
