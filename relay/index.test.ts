@@ -35,8 +35,9 @@ try {
   const groups = lineContribution.groups({ sessions: [
     { sessionId: "x", bucket: "needsYou", request: { round: id } },
     { sessionId: "y", bucket: "needsYou" },
+    { sessionId: "z", bucket: "needsYou", request: {} },
   ] });
-  assert.deepEqual(groups[0].rows, [{ kind: "session", id: "x" }]);
+  assert.deepEqual(groups[0].rows, [{ kind: "session", id: "x" }, { kind: "session", id: "z" }]);
   assert.equal(lineContribution.sender({ card: "done" }), undefined);
   assert.equal(lineContribution.sender({ document: "test.md" }).label, "showing test.md");
 } finally {

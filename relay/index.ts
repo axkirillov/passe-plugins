@@ -84,7 +84,7 @@ export const wakeCondition: WakeCondition = {
 
 export const lineContribution: LineContribution = {
   groups(view) {
-    const rows = view.sessions.filter(s => s.bucket === "needsYou" && s.request?.round)
+    const rows = view.sessions.filter(s => s.bucket === "needsYou" && s.request)
       .map(s => ({ kind: "session" as const, id: s.sessionId }));
     return [{ id: "relay", title: "relay", empty: "nothing on a relay", leaveWhenEmpty: true, rows }];
   },
