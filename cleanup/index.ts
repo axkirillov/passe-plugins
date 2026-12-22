@@ -77,6 +77,10 @@ function resume(home: string) {
 
 export const activity = {
   onReady(api: Api) { resume(api.taskHome); },
+  onStop() {
+    clearInterval(timer);
+    timer = undefined;
+  },
   onTaskDone({ task }: { task: string }, api: Api) {
     queue(api.taskHome, task);
     resume(api.taskHome);

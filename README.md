@@ -12,7 +12,7 @@ export { default } from "./config/init.ts";
 The script selects the Passe components by path and loads the other scripts from this checkout.
 Existing local installations of machines, provider, slack-post, usage and worktrees take
 precedence so the trusted hook and local settings keep their paths. Keep private settings and
-task data outside this repository. Restart Passe after editing an imported script.
+task data outside this repository. Passe reloads an edited script by itself.
 
 ## Installing individual plugins
 

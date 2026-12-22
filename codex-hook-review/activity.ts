@@ -44,6 +44,7 @@ export function monitor(name: string, targets: () => Promise<Target[]>, check: C
   };
 
   function show(passe: Passe, key: string, target: string, offer?: Offer, error?: string) {
+    if (stopped) return;
     if (!offer && !error) return remove(passe, key);
     const id = key + ":" + (error ? "error" : offer!.key);
     if (offered.get(key)?.id === id) return;
@@ -54,6 +55,7 @@ export function monitor(name: string, targets: () => Promise<Target[]>, check: C
       : { id, target, state: "offer", title: offer!.title, detail: offer!.detail, action: offer!.action });
   }
 
+  let stopped = false;
   let refreshing = false;
   async function refresh(passe: Passe) {
     if (refreshing) return;
@@ -61,6 +63,7 @@ export function monitor(name: string, targets: () => Promise<Target[]>, check: C
     try {
       const current = new Set<string>();
       const all = await targets();
+      if (stopped) return;
       await Promise.all(all.map(async target => {
         const key = name + ":" + target.name;
         current.add(key);
@@ -109,7 +112,8 @@ export function monitor(name: string, targets: () => Promise<Target[]>, check: C
     } catch (error) {
       const detail = error instanceof Notice ? error.message : "The action failed. Check the installation and network, then retry.";
       passe.post({ id, state: "running", title: "", gone: true });
-      show(passe, key, target, undefined, detail);
+      if (stopped) passe.post({ id: key + ":error", target, state: "attention", title: name + " check failed", detail });
+      else show(passe, key, target, undefined, detail);
     } finally { busy.delete(key); }
   }
 
@@ -117,8 +121,17 @@ export function monitor(name: string, targets: () => Promise<Target[]>, check: C
     refresh, take,
     onReady(passe: Passe) {
       if (timer) return;
+      stopped = false;
       timer = setInterval(() => void refresh(passe), minutes * 60_000).unref();
       void refresh(passe);
+    },
+    onStop(passe: Passe) {
+      stopped = true;
+      clearInterval(timer);
+      timer = undefined;
+      for (const stop of watchers.values()) stop();
+      watchers.clear();
+      for (const key of offered.keys()) remove(passe, key);
     },
     onAction(id: string, passe: Passe) { void take(id, passe); },
   };

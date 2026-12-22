@@ -126,6 +126,8 @@ export const activity = {
     for (const entry of readLedger(ledgerFile(passe.taskHome))) passe.post(ledgerItem(entry));
   },
 
+  onStop(): void {},
+
   onPost(update: ActivityUpdate, passe: PluginActivityApi): ActivityUpdate | null | undefined {
     if (update.state !== "attention" || !update.error || update.gone) return undefined;
     const matched = cameBack(update.error, ledgerFile(passe.taskHome));

@@ -35,6 +35,14 @@ try {
     assert.equal(offers().at(-1)?.id, offers()[0].id);
   }
   assert.equal(cards.filter(card => card.gone).length, 1);
+  const before = cards.length;
+  activity.onStop(passe);
+  assert.ok(cards.at(-1)?.gone, "stopping withdraws an offer that nobody would answer");
+  assert.equal(cards.length, before + 1);
+  await activity.refresh(passe);
+  await assert.rejects(check("review"));
+  await pause(1_200);
+  assert.equal(cards.length, before + 1, "a stopped copy posts nothing and watches nothing");
 } finally {
   targets = [];
   await activity.refresh(passe);

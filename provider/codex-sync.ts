@@ -46,8 +46,9 @@ export function syncTick(passe: Passe, targets: () => string[], run = sync, now 
   const reported = new Map<string, string>();
   const due = new Map<string, number>();
   const outages = new Map<string, number>();
-  return async () => {
-    if (busy) return;
+  let stopped = false;
+  const tick = async () => {
+    if (busy || stopped) return;
     busy = true;
     const failed = new Map<string, string>();
     const clear = new Set<string>();
@@ -81,6 +82,7 @@ export function syncTick(passe: Passe, targets: () => string[], run = sync, now 
       clear.clear();
       failed.set("", `${error instanceof Error ? error.message : String(error)}. Passe will try again in one minute.`);
     } finally { busy = false; }
+    if (stopped) return;
     for (const name of clear) {
       if (!reported.has(name)) continue;
       passe.post({ id: "provider:codex:" + name, state: "attention", title: "", gone: true });
@@ -96,14 +98,27 @@ export function syncTick(passe: Passe, targets: () => string[], run = sync, now 
       });
     }
   };
+  const stop = () => {
+    stopped = true;
+    for (const name of reported.keys()) passe.post({ id: "provider:codex:" + name, state: "attention", title: "", gone: true });
+    reported.clear();
+  };
+  return Object.assign(tick, { stop });
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
+let running: ReturnType<typeof syncTick> | undefined;
 export const activity = {
   onReady(passe: Passe) {
     if (timer) return;
-    const tick = syncTick(passe, () => settings().syncTo);
-    timer = setInterval(tick, minute).unref();
-    void tick();
+    running = syncTick(passe, () => settings().syncTo);
+    timer = setInterval(running, minute).unref();
+    void running();
+  },
+  onStop() {
+    clearInterval(timer);
+    timer = undefined;
+    running?.stop();
+    running = undefined;
   },
 };

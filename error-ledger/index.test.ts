@@ -23,6 +23,7 @@ try {
   assert.deepEqual(readLedger(file), [], "no ledger file is an empty ledger");
   writeFileSync(file, "not json");
   assert.deepEqual(readLedger(file), [], "a broken ledger file is an empty ledger");
+  assert.equal(typeof activity.onStop, "function", "passe can replace the running copy");
   console.log("ok a missing or broken ledger reads as empty");
 
   const entry = enter({

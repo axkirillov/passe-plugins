@@ -25,6 +25,19 @@ const tick = syncTick({ harnessEnabled: id => id === "codex" && enabled, post: n
 }, () => clock);
 await tick();
 assert.deepEqual(calls, []);
+const handed: { id: string; gone?: true }[] = [];
+let release = () => {};
+const old = syncTick({ post: notice => handed.push(notice) }, () => ["guest"], async () => {
+  if (handed.length) await new Promise<void>(resolve => { release = resolve; });
+  throw new Error("unreachable");
+}, () => handed.length * 10 * 60_000);
+await old();
+const inFlight = old();
+old.stop();
+release();
+await inFlight;
+await old();
+assert.deepEqual(handed.map(({ id, gone }) => [id, gone]), [["provider:codex:guest", undefined], ["provider:codex:guest", true]], "stopping withdraws the card, and a sync that ends later posts nothing");
 enabled = true;
 await Promise.all([tick(), tick()]);
 assert.deepEqual(calls, ["guest"]);

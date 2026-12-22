@@ -269,6 +269,30 @@ await updates.check(api);
 await updates.take(cards.at(-1).id, api);
 assert.equal(cards.at(-1).state, "success");
 
+const old = batch(), fresh = batch();
+const handed: any[] = [];
+const hand = { taskHome: home, post: (card: any) => handed.push(card) };
+let finishUpdate = () => {};
+let updated = false;
+old.extend("Slow", async () => ({ jobs: [{ labels: ["slow"], apply: () => new Promise<void>((_, reject) => { finishUpdate = () => { updated = true; reject(new Error("failed")); }; }) }], problems: [] }));
+fresh.extend("Slow", async () => ({ jobs: updated ? [{ labels: ["after"], async apply() {} }] : [{ labels: ["too early"], async apply() {} }], problems: [] }));
+await old.check(hand);
+const taking = old.take(handed[0].id, hand);
+await new Promise(resolve => setImmediate(resolve));
+old.activity.onStop(hand);
+assert.equal(handed.at(-1).state, "running", "stopping leaves a running update alone");
+const checking = fresh.check(hand);
+finishUpdate();
+await Promise.all([taking, checking]);
+const ended = handed.find(card => card.title === "Some updates need attention");
+assert.equal(ended.action, undefined, "a stopped copy offers no button it could not answer");
+assert.equal(handed.at(-1).detail, "after", "the next copy checks once the running update has ended");
+fresh.activity.onStop(hand);
+assert.ok(handed.at(-1).gone, "stopping withdraws the offer");
+const quiet = handed.length;
+await fresh.check(hand);
+assert.equal(handed.length, quiet, "a stopped copy posts nothing");
+
 const standalone = stageDir();
 writeFileSync(join(standalone, "package.json"), '{"type":"module"}');
 async function load(name: string) {

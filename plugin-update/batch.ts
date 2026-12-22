@@ -9,10 +9,14 @@ export type Job = { labels: string[]; apply(): Promise<void> };
 export type Plan = { jobs: Job[]; problems: string[]; retryAt?: number };
 type Source = (home: string, passe: Passe) => Promise<Plan>;
 
+const updating = Symbol.for("plugin-update:updating");
+const shared = globalThis as { [updating]?: Promise<void> };
+
 export function batch() {
   const sources = new Map<string, Source>();
   let current: { id: string; plan: Plan } | undefined;
   let busy = false;
+  let stopped = false;
   let checking: Promise<void> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let recheck: ReturnType<typeof setTimeout> | undefined;
@@ -28,10 +32,13 @@ export function batch() {
     if (busy) return;
     busy = true;
     try {
+      await shared[updating];
+      if (stopped) return;
       const plans = await Promise.all([...sources].map(async ([name, source]) => {
         try { return await source(passe.taskHome, passe); }
         catch { return { jobs: [], problems: [name] }; }
       }));
+      if (stopped) return;
       clearTimeout(recheck);
       const retryAt = Math.min(...plans.map(plan => plan.retryAt ?? Infinity));
       recheck = retryAt < Infinity ? setTimeout(() => void check(passe), Math.max(0, retryAt - Date.now() + 1000)).unref() : undefined;
@@ -57,7 +64,7 @@ export function batch() {
 
   async function take(id: string, passe: Passe) {
     if (checking) await checking;
-    if (!current || current.id !== id || busy) return;
+    if (!current || current.id !== id || busy || stopped) return;
     const { jobs, problems } = current.plan;
     current = undefined;
     if (!jobs.length) {
@@ -65,6 +72,8 @@ export function batch() {
       return check(passe);
     }
     busy = true;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    shared[updating] = promise;
     const results: string[] = [];
     let failed = false;
     try {
@@ -81,12 +90,16 @@ export function batch() {
       }
       if (problems.length) results.push("Could not check " + problems.join(", "));
       if (failed || problems.length) {
-        current = { id, plan: { jobs: [], problems } };
-        passe.post({ id, state: "attention", title: "Some updates need attention", detail: results.join("\n"), action: "Recheck" });
+        if (!stopped) current = { id, plan: { jobs: [], problems } };
+        passe.post({ id, state: "attention", title: "Some updates need attention", detail: results.join("\n"), ...(!stopped && { action: "Recheck" }) });
       } else {
         passe.post({ id, state: "success", title: "Updates complete", detail: results.join("\n") });
       }
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      shared[updating] = undefined;
+      resolve();
+    }
   }
 
   return {
@@ -94,8 +107,17 @@ export function batch() {
     activity: {
       onReady(passe: Passe) {
         if (timer) return;
+        stopped = false;
         timer = setInterval(() => void check(passe), 15 * 60_000).unref();
         void check(passe);
+      },
+      onStop(passe: Passe) {
+        stopped = true;
+        clearInterval(timer);
+        clearTimeout(recheck);
+        timer = recheck = undefined;
+        if (current) passe.post({ id: current.id, state: "offer", title: "", gone: true });
+        current = undefined;
       },
       onAction(id: string, passe: Passe) { void take(id, passe); },
     },
