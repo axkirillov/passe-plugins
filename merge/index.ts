@@ -4,7 +4,10 @@ import { delimiter, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { linkOf, pullRequests, recordLinks, type Owner } from "./ledger.ts";
+import { serveQueue } from "./queue.ts";
 export { pullRequests };
+
+export const panel = { id: "merges", title: "merges", serve: serveQueue };
 
 const exec = promisify(execFile);
 

@@ -236,6 +236,10 @@ Use `passe pr` for GitHub PR operations. For example, `passe pr create --fill` r
   ends, and **Override (merge anyway)** (`⌘E`) merges it now with the same checks as **Merge**.
   Pausing hides the requests that are already waiting. This needs a Passe build whose cards have
   `queue`. Older builds hide new requests too.
+- The **merges** tab in the left column lists every waiting request by repository, oldest first, and says when a
+  pause ends. Click a title to open that card and leave the others hidden. Click a PR number or ticket to
+  open it in the browser. The tab hides when nothing waits. It needs a Passe build whose panels have
+  `asks`; on older builds it stays hidden.
 - **Diff** (`⌘D`) runs `gh pr diff` and hands the patch to the installed diff review plugin
   (`passe plugin install axkirillov/passe/plugins/diff-review` does it with relay). Editing and
   accepting the diff closes the merge card and sends the diff edits back to `passe pr merge`; accepting
