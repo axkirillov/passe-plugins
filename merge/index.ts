@@ -11,7 +11,7 @@ const exec = promisify(execFile);
 export type PluginAskOptions = { kind: string; message: string; data?: unknown; declinedText?: string };
 export type PluginCliApi = { taskHome: string; caller(): Owner & { cwd: string; machine?: string }; commandIn?(cwd: string, argv: string[]): { cwd: string; argv: string[] }; ask(options: PluginAskOptions): Promise<number> };
 export type AskCardButton = { id: string; label: string; key?: string; tone?: "primary" | "default"; disabled?: boolean };
-export type AskCardFace = { heading: string; subtitle?: string; subtitleKind?: "command"; buttons: AskCardButton[]; trouble?: string };
+export type AskCardFace = { pauseKind?: { label: string; description: string }; heading: string; subtitle?: string; subtitleKind?: "command"; buttons: AskCardButton[]; trouble?: string };
 export type AskCardResult = { ok: true } | { ok: false; why: string };
 export type AskCardRunResult = { ok: true; note: string } | { ok: false; why: string };
 export type DiffReviewResult = { edited: true; diff: string } | { edited: false } | { error: string };
@@ -263,6 +263,12 @@ export function mergeFace(
   return {
     heading,
     ...(command ? { subtitle: command, subtitleKind: "command" as const } : {}),
+    ...(command && reading !== "merging" && !diffing && {
+      pauseKind: {
+        label: "Pause merge reviews",
+        description: "Hide this and all incoming merge requests until the selected time. Each will still need your approval.",
+      },
+    }),
     buttons,
     ...(trouble && { trouble }),
   };
