@@ -15,6 +15,17 @@ export default function (passe: PasseInit) {
     "park-working", "plugin-update", "quiet-activity", "tool-update",
   ]) passe.use(`./config/${name}`);
 
+  passe.use("./plugins/capabilities", {
+    capabilities: {
+      artifact: {
+        label: "Artifacts",
+        harness: "claude",
+        says: "Publish a page on claude.ai.",
+        without: { settings: { enableArtifact: false } },
+      },
+    },
+  });
+
   passe.use("./config/merge", { keys: { merge: "m", "not-yet": "y", diff: "d", open: "o" } });
 
   for (const name of ["machines", "provider", "slack-post", "usage", "worktrees"]) {
