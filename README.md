@@ -232,6 +232,10 @@ Use `passe pr` for GitHub PR operations. For example, `passe pr create --fill` r
   session's worktree under Activity, verifies GitHub merged every PR, and returns the result to the
   waiting `passe pr merge` call.
 - **Not yet** (`⌘Y`) sends the card document back with any inline edits, or `the user replied with "not yet"`.
+- While merge reviews are paused, a new request still opens. **Queue** (`⌘U`) hides it until the pause
+  ends, and **Override (merge anyway)** (`⌘E`) merges it now with the same checks as **Merge**.
+  Pausing hides the requests that are already waiting. This needs a Passe build whose cards have
+  `queue`. Older builds hide new requests too.
 - **Diff** (`⌘D`) runs `gh pr diff` and hands the patch to the installed diff review plugin
   (`passe plugin install axkirillov/passe/plugins/diff-review` does it with relay). Editing and
   accepting the diff closes the merge card and sends the diff edits back to `passe pr merge`; accepting
@@ -239,7 +243,7 @@ Use `passe pr` for GitHub PR operations. For example, `passe pr create --fill` r
   Diff button.
 - **Open PR** (`⌘O`) opens each PR in the browser.
 - The letters come from `keys` in `merge/plugin.json`, which maps each button ID (`merge`,
-  `not-yet`, `diff`, `open`) to a letter. A button without an entry has no letter.
+  `not-yet`, `diff`, `open`, `queue`, `override`) to a letter. A button without an entry has no letter.
 
 ## slack-post
 

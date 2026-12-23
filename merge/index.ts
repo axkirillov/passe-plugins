@@ -8,7 +8,7 @@ export { pullRequests };
 
 const exec = promisify(execFile);
 
-export type PluginAskOptions = { kind: string; message: string; data?: unknown; declinedText?: string };
+export type PluginAskOptions = { kind: string; message: string; data?: unknown; declinedText?: string; showWhilePaused?: boolean };
 export type PluginCliApi = { taskHome: string; caller(): Owner & { cwd: string; machine?: string }; commandIn?(cwd: string, argv: string[]): { cwd: string; argv: string[] }; ask(options: PluginAskOptions): Promise<number> };
 export type AskCardButton = { id: string; label: string; key?: string; tone?: "primary" | "default"; disabled?: boolean };
 export type AskCardFace = { pauseKind?: { label: string; description: string }; heading: string; subtitle?: string; subtitleKind?: "command"; buttons: AskCardButton[]; trouble?: string };
@@ -25,6 +25,8 @@ export type AskCardContext = {
   session(): Promise<AskCardSession | undefined>;
   update(face?: AskCardFace): void;
   decline(): Promise<AskCardResult>;
+  pausedUntil?(): number | undefined;
+  queue?(): Promise<AskCardResult>;
   complete(run: () => Promise<AskCardRunResult>, activity: AskCardActivity): Promise<AskCardResult>;
   openUrl(url: string): void;
   reviewDiff?(options: { content: string; name?: string; cwd?: string }): Promise<DiffReviewResult>;
@@ -222,10 +224,14 @@ export async function readPrDiffs(
   }];
 }
 
+const pauseEnd = (until: number) => new Date(until).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const longestTimer = 2 ** 31 - 1;
+
 export function mergeFace(
   reading: MergeReading,
   command?: string,
-  options: { diffing?: boolean; trouble?: string; canDiff?: boolean } = {},
+  options: { diffing?: boolean; trouble?: string; canDiff?: boolean; pausedUntil?: number } = {},
 ): AskCardFace {
   const urls = mergePrUrls(reading, command);
   const diffing = !!options.diffing;
@@ -237,18 +243,19 @@ export function mergeFace(
         : `Merge ${reading.prs.length} PRs? ${prNames(reading.prs)}`
       : "Merge PR?";
   const trouble = options.trouble ?? (typeof reading === "object" && !reading.ok ? reading.why : undefined);
+  const cannotMerge = typeof reading === "string" || !reading.ok || diffing;
+  const paused = options.pausedUntil !== undefined && reading !== "merging";
+  const decisions: AskCardButton[] = paused
+    ? [
+      { id: "queue", label: "Queue", tone: "primary", disabled: diffing },
+      { id: "override", label: "Override (merge anyway)", disabled: cannotMerge },
+    ]
+    : [
+      { id: "merge", label: reading === "merging" ? "Merging…" : "Merge", tone: "primary", disabled: cannotMerge },
+      { id: "not-yet", label: "Not yet", disabled: reading === "merging" },
+    ];
   const buttons: AskCardButton[] = [
-    {
-      id: "merge",
-      label: reading === "merging" ? "Merging…" : "Merge",
-      tone: "primary",
-      disabled: typeof reading === "string" || !reading.ok || diffing,
-    },
-    {
-      id: "not-yet",
-      label: "Not yet",
-      disabled: reading === "merging",
-    },
+    ...decisions,
     ...(options.canDiff === false ? [] : [{
       id: "diff",
       label: diffing ? "Diff…" : "Diff",
@@ -261,12 +268,12 @@ export function mergeFace(
     },
   ];
   return {
-    heading,
+    heading: paused ? `Merges are paused until ${pauseEnd(options.pausedUntil!)}. ${heading}` : heading,
     ...(command ? { subtitle: command, subtitleKind: "command" as const } : {}),
-    ...(command && reading !== "merging" && !diffing && {
+    ...(command && reading !== "merging" && !diffing && !paused && {
       pauseKind: {
         label: "Pause merge reviews",
-        description: "Hide this and all incoming merge requests until the selected time. Each will still need your approval.",
+        description: "Hide the waiting merge requests until the selected time. New ones still open, and you can queue each one or merge it anyway.",
       },
     }),
     buttons,
@@ -291,8 +298,17 @@ export function openMergeCard(
   let trouble: string | undefined;
   let disposed = false;
 
+  let pauseTimer: NodeJS.Timeout | undefined;
+
   const refresh = () => {
     if (!disposed) ctx.update();
+  };
+
+  const pausedUntil = () => {
+    const until = ctx.queue && ctx.pausedUntil?.();
+    clearTimeout(pauseTimer);
+    if (until && !disposed) pauseTimer = setTimeout(refresh, Math.min(Math.max(until - Date.now(), 0) + 1, longestTimer)).unref();
+    return until;
   };
 
   if (command && reading === "reading") {
@@ -306,13 +322,23 @@ export function openMergeCard(
   }
 
   return {
-    face: () => mergeFace(reading, command, { diffing, trouble, canDiff: !!ctx.reviewDiff }),
+    face: () => mergeFace(reading, command, { diffing, trouble, canDiff: !!ctx.reviewDiff, pausedUntil: pausedUntil() }),
     dispose() {
       disposed = true;
+      clearTimeout(pauseTimer);
     },
     async press(buttonId: string): Promise<AskCardResult> {
       if (reading === "merging") return { ok: false, why: "The merge command is still running." };
       if (buttonId === "not-yet") return ctx.decline();
+      if (buttonId === "queue") {
+        const queued = await ctx.queue?.() ?? { ok: false, why: "This Passe build cannot queue a card." };
+        if (!queued.ok) refresh();
+        return queued;
+      }
+      if (buttonId === "merge" && pausedUntil()) {
+        refresh();
+        return { ok: false, why: "Merges are paused. Queue this one or merge it anyway." };
+      }
       if (buttonId === "open") {
         const urls = mergePrUrls(reading, command);
         if (!urls.length) return { ok: false, why: "Passe has not read the PR yet." };
@@ -354,7 +380,7 @@ export function openMergeCard(
           refresh();
         }
       }
-      if (buttonId === "merge") {
+      if (buttonId === "merge" || buttonId === "override") {
         if (!command || typeof reading === "string" || !reading.ok) {
           return { ok: false, why: (typeof reading === "object" && !reading.ok ? reading.why : undefined) || "There is no PR to merge." };
         }
@@ -410,6 +436,7 @@ export const mergeCli = {
       message,
       data: { command, prs: guarded.prs },
       declinedText: "not yet",
+      showWhilePaused: true,
     });
   },
 };

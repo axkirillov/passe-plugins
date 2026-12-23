@@ -254,6 +254,55 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
 }
 
 {
+  const command = `gh pr merge ${pr7.url} --squash`;
+  let until: number | undefined = Date.now() + 60_000;
+  let updates = 0;
+  let queued = 0;
+  let completedRun: (() => Promise<AskCardRunResult>) | undefined;
+  const pausedCtx: AskCardContext = {
+    sessionId: "sid-1",
+    file: "/tmp/merge-ask.md",
+    data: { command, prs: [pr7] },
+    taskHome: "/tmp/.task",
+    session: async () => ({ sessionId: "sid-1", cwd: "/repo", worktree: "repo" }),
+    update: () => { updates++; },
+    decline: async () => assert.fail("a paused card is not declined"),
+    pausedUntil: () => until,
+    queue: async () => { queued++; return { ok: true }; },
+    complete: async (run) => { completedRun = run; return { ok: true }; },
+    openUrl: () => {},
+    replyAndClose: async () => ({ ok: true }),
+  };
+  let views = 0;
+  const runGh: RunGh = async () => JSON.stringify(++views > 1 ? { ...pr7, state: "MERGED" } : pr7);
+  const paused = openMergeCard(pausedCtx, { runGh, runShell: async () => ({ code: 0, output: "" }) });
+  const face = paused.face();
+  assert.match(face.heading, /^Merges are paused until .+\. Merge PR #7\? Add diff button$/);
+  assert.deepEqual(face.buttons.map((b) => [b.id, b.label]), [["queue", "Queue"], ["override", "Override (merge anyway)"], ["open", "Open PR"]]);
+  assert.equal(face.pauseKind, undefined);
+  assert.deepEqual(await paused.press("queue"), { ok: true });
+  assert.equal(queued, 1);
+  assert.equal((await paused.press("merge")).ok, false);
+  assert.equal(completedRun, undefined, "a plain merge does not run during a pause");
+  assert.deepEqual(await paused.press("override"), { ok: true });
+  assert.deepEqual(await completedRun!(), { ok: true, note: "#7 merged." });
+  paused.dispose?.();
+
+  const resuming = openMergeCard(pausedCtx, { runGh: async () => JSON.stringify(pr7) });
+  until = Date.now() + 20;
+  updates = 0;
+  resuming.face();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(updates, 1, "the card redraws when the pause ends");
+  until = undefined;
+  assert.deepEqual(resuming.face().buttons.map((b) => b.id), ["merge", "not-yet", "open"]);
+  resuming.dispose?.();
+
+  const { pausedUntil: _pausedUntil, queue: _queue, ...olderPasse } = pausedCtx;
+  assert.deepEqual(openMergeCard(olderPasse).face().buttons.map((b) => b.id), ["merge", "not-yet", "open"]);
+}
+
+{
   const tmp = mkdtempSync(join(tmpdir(), "merge-plugin-cli-"));
   try {
     const msg = join(tmp, "ready.md");
@@ -305,6 +354,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
         message: "All checks green.\n",
         data: { command: `gh pr merge ${pr7.url} --squash`, prs: [pr7] },
         declinedText: "not yet",
+        showWhilePaused: true,
       },
     ]);
     assert.equal(askCard.kind, "merge");

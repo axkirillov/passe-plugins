@@ -3,6 +3,8 @@
     "merge": "m",
     "not-yet": "y",
     "diff": "d",
-    "open": "o"
+    "open": "o",
+    "queue": "u",
+    "override": "e"
   }
 }
