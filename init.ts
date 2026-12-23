@@ -12,7 +12,7 @@ export default function (passe: PasseInit) {
 
   for (const name of [
     "cleanup", "codex-hook-review", "done", "error-ledger", "fixer",
-    "park-working", "plugin-update", "tool-update",
+    "park-working", "plugin-update", "quiet-activity", "tool-update",
   ]) passe.use(`./config/${name}`);
 
   passe.use("./config/merge", { keys: { merge: "m", "not-yet": "y", diff: "d", open: "o" } });

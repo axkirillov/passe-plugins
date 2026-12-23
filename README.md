@@ -204,6 +204,10 @@ starts one session with the failures in its task.
 
 The worktree is named `fix-<title>-<MMDD-HHMMSS>`, or `fix-N-failures-<MMDD-HHMMSS>` for several.
 
+## quiet-activity
+
+Hides the *Waking* and *Done* success notices from Activity, in both the live view and **Recent**. Failures such as *It was not woken* still show, and so does *Ending the task* when something is left behind.
+
 ## park-working
 
 Install with `passe plugin install axkirillov/passe-plugins park-working`. Right-click **Working** and choose **Park all** to ask every session in that group to write its handoff and park, including triage workflows. Other groups are untouched. Activity reports how many requests were sent and names any sessions that could not be asked. Sessions that left the group or are already changing are listed as skipped, not as errors. Requires a Passe build with `lineButton` support; builds whose `park()` does not return `skipped` report those sessions as errors.
