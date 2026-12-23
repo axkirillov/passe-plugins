@@ -1,5 +1,6 @@
 type Result = { ok: true; note: string } | { ok: false; why: string };
-type Row = { worktree: string; park(): Promise<Result> };
+type ParkResult = { ok: true; note: string } | { ok: false; why: string; skipped?: "left-group" | "in-transition" };
+type Row = { worktree: string; park(): Promise<ParkResult> };
 
 export const lineButton = {
   group: "working",
@@ -9,15 +10,7 @@ export const lineButton = {
     const results = await Promise.all(rows.map(async row => {
       try {
         const result = await row.park();
-        if (result.ok) return result;
-        const name = row.worktree;
-        if ([
-          `${name} is no longer in this group.`,
-          `${name}: Closing — waiting for its note.`,
-          `${name}: Archiving — waiting for its note.`,
-          `${name}: Parking — waiting for its note.`,
-          `${name}: Scheduling — waiting for its note and condition.`,
-        ].includes(result.why)) return { skipped: result.why };
+        if (!result.ok && result.skipped) return { skipped: result.why };
         return result;
       } catch (error) { return { ok: false as const, why: `${row.worktree}: ${error instanceof Error ? error.message : String(error)}` }; }
     }));

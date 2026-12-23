@@ -206,7 +206,7 @@ The worktree is named `fix-<title>-<MMDD-HHMMSS>`, or `fix-N-failures-<MMDD-HHMM
 
 ## park-working
 
-Install with `passe plugin install axkirillov/passe-plugins park-working`. Right-click **Working** and choose **Park all** to ask every session in that group to write its handoff and park, including triage workflows. Other groups are untouched. Activity reports how many requests were sent and names any sessions that could not be asked. Requires a Passe build with `lineButton` support.
+Install with `passe plugin install axkirillov/passe-plugins park-working`. Right-click **Working** and choose **Park all** to ask every session in that group to write its handoff and park, including triage workflows. Other groups are untouched. Activity reports how many requests were sent and names any sessions that could not be asked. Sessions that left the group or are already changing are listed as skipped, not as errors. Requires a Passe build with `lineButton` support; builds whose `park()` does not return `skipped` report those sessions as errors.
 
 ## machines
 
