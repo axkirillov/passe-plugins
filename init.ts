@@ -26,7 +26,7 @@ export default function (passe: PasseInit) {
     },
   });
 
-  passe.use("./config/merge", { keys: { merge: "m", "not-yet": "y", diff: "d", open: "o" } });
+  passe.use("./config/merge");
 
   for (const name of ["machines", "provider", "slack-post", "usage", "worktrees"]) {
     const installed = existsSync(join(passe.home, "plugins", name, "index.ts"));
