@@ -6,7 +6,7 @@ export default function (passe: PasseInit) {
   if (!passe.home) return;
   for (const name of [
     "claude", "pi", "session-host", "zellij", "line", "log-shelf",
-    "inbox-tab", "done-tab", "settings-editor", "expo", "compose",
+    "activity-tab", "inbox-tab", "done-tab", "settings-editor", "expo", "compose",
     "aliases", "diff-review", "handoff", "idle-check", "jira-inbox", "log", "login", "workflows",
   ]) passe.use(`./plugins/${name}`);
 
