@@ -9,9 +9,7 @@ Use `passe pr` for all pull request operations. Use the same subcommands and fla
 
 Creating a PR with `passe pr create` links it to this task. If you already have a PR, including work begun before the ledger was installed, run `passe pr attach <URL>`. Use full GitHub PR URLs. Check the task's PRs with `passe pr links`. Reading or reviewing a PR leaves ownership unchanged. Use `passe pr detach <URL>` to correct a link. This leaves the PR open.
 
-The merge card is the only way to merge a PR, even when the user has already said to merge or waived review. Never run `gh pr merge` or call a merge API. A command hook denies both. Request approval through `passe pr merge`. The user merges from the card with `⌘M`.
-
-While merge reviews are paused the card still opens. The user can queue it until the pause ends or merge anyway. A queued request is still waiting, so do not submit it again.
+The merge card is the only way to merge a PR. Request approval through `passe pr merge`.
 
 ## Requesting a merge
 
