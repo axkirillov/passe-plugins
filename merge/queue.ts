@@ -1,0 +1,72 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export type WaitingAsk = { file: string; sessionId: string; at: number; hidden: boolean; data?: unknown };
+export type WaitingAsks = { pausedUntil?: number; asks: WaitingAsk[] };
+export type PanelServeApi = {
+  taskHome: string;
+  send(message: unknown): void;
+  asks?: {
+    watch(kind: string, handler: (waiting: WaitingAsks) => void): () => void;
+    open(kind: string, file: string): { ok: true } | { ok: false; why: string };
+  };
+};
+export type QueuedPr = { number: number; url: string };
+export type QueuedMerge = { file: string; at: number; repo: string; title: string; prs: QueuedPr[]; ticket?: { key: string; url?: string } };
+export type MergeQueue = { pausedUntil?: number; merges: QueuedMerge[] };
+
+const ticketKey = /\b[A-Z][A-Z0-9]+-\d+\b/;
+const pullUrl = /https:\/\/github\.com\/[\w.-]+\/([\w.-]+)\/pull\/(\d+)/g;
+
+function readJson(file: string): any {
+  try { return JSON.parse(readFileSync(file, "utf8")); } catch { return undefined; }
+}
+
+export function jiraSite(taskHome: string): string | undefined {
+  const site = readJson(join(taskHome, "plugins", "jira-inbox", "plugin.json"))?.site || readJson(join(taskHome, "passe.json"))?.jira?.site;
+  return typeof site === "string" && site.trim() ? site.trim() : undefined;
+}
+
+export function plainTitle(title: string): string {
+  const key = ticketKey.exec(title)?.[0];
+  const words = (key ? title.replace(new RegExp(`[[(]?${key}[\\])]?:?`), " ") : title)
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[a-z]+(\([^)]*\))?!?:\s*/, "")
+    .trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : title;
+}
+
+export function queuedMerge(ask: WaitingAsk, site?: string): QueuedMerge {
+  const data = (ask.data ?? {}) as { command?: unknown; prs?: unknown };
+  const command = typeof data.command === "string" ? data.command : "";
+  const known = Array.isArray(data.prs) ? data.prs.filter(pr => typeof pr?.url === "string") : [];
+  const links = [...(known.length ? known.map(pr => pr.url).join(" ") : command).matchAll(pullUrl)];
+  const said = known.map(pr => pr.title).filter((title): title is string => typeof title === "string" && !!title);
+  const key = ticketKey.exec(said.join(" "))?.[0];
+  return {
+    file: ask.file,
+    at: ask.at,
+    repo: links[0]?.[1] ?? "other",
+    title: said.map(plainTitle).join(" + ") || command || "Merge request",
+    prs: links.map(([url, , number]) => ({ number: Number(number), url })),
+    ...(key && { ticket: { key, ...(site && { url: `https://${site}/browse/${key}` }) } }),
+  };
+}
+
+export function serveQueue({ taskHome, send, asks }: PanelServeApi) {
+  let queue: MergeQueue = { merges: [] };
+  const stop = asks?.watch("merge", ({ pausedUntil, asks: waiting }) => {
+    const site = jiraSite(taskHome);
+    queue = { ...(pausedUntil && { pausedUntil }), merges: waiting.map(ask => queuedMerge(ask, site)) };
+    send(queue);
+  });
+  return {
+    receive(message: unknown) {
+      const file = (message as { open?: unknown } | null)?.open;
+      if (typeof file !== "string") return queue;
+      return asks?.open("merge", file) ?? { ok: false, why: "This Passe build cannot open a waiting card." };
+    },
+    dispose() { stop?.(); },
+  };
+}
