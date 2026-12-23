@@ -9,7 +9,7 @@ export type AskCardButton = { id: string; label: string; key?: string; tone?: "p
 export type AskCardFace = { heading: string; subtitle?: string; buttons: AskCardButton[]; trouble?: string };
 export type AskCardResult = { ok: true } | { ok: false; why: string };
 export type AskCardRunResult = { ok: true; note: string } | { ok: false; why: string };
-export type AskCardActivity = { title: string; detail: string; doneTitle: string };
+export type AskCardActivity = { title: string; detail: string; doneTitle: string; quiet?: true };
 export type AskCardContext = {
   data: unknown;
   update(face?: AskCardFace): void;
@@ -228,6 +228,7 @@ export function openSlackPostCard(ctx: AskCardContext, settings: () => Settings 
           title: "Posting to Slack",
           detail: draft.where,
           doneTitle: "Posted to Slack",
+          quiet: true,
         });
       } finally {
         busy = false;

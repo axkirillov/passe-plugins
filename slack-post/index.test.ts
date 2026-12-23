@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  type AskCardActivity,
   type AskCardContext,
   type AskCardRunResult,
   type Draft,
@@ -80,24 +81,26 @@ const draft: Draft = { channel: "C1", thread: "1700000000.000100", where: "#feed
 function card(shown: string | undefined, data: unknown = draft) {
   const events: string[] = [];
   const ran: AskCardRunResult[] = [];
+  const activities: AskCardActivity[] = [];
   const ctx: AskCardContext = {
     data,
     update: () => events.push("update"),
     replyAndClose: async (text) => { events.push(text); return { ok: true }; },
     decline: async () => { events.push("decline"); return { ok: true }; },
-    complete: async (run) => { events.push("complete"); ran.push(await run()); return { ok: true }; },
+    complete: async (run, activity) => { events.push("complete"); activities.push(activity); ran.push(await run()); return { ok: true }; },
     text: async () => shown,
   };
-  return { ctx, events, ran };
+  return { ctx, events, ran, activities };
 }
 
 {
   const { run, calls } = answers({ "post C1 1700000000.000100": "https://example.slack.com/p1\n" });
-  const { ctx, events, ran } = card("Der Feed läuft wieder.\n");
+  const { ctx, events, ran, activities } = card("Der Feed läuft wieder.\n");
   const instance = openSlackPostCard(ctx, () => ({ slack, rules: "" }), run);
   assert.deepEqual(await instance.press("send"), { ok: true });
   assert.deepEqual(events, ["complete"]);
   assert.deepEqual(ran, [{ ok: true, note: "https://example.slack.com/p1" }]);
+  assert.equal(activities[0]?.quiet, true);
   assert.deepEqual(calls, [{ argv: ["/bin/slack", "post", "C1", "1700000000.000100"], input: "Der Feed läuft wieder.\n" }]);
 }
 

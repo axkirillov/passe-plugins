@@ -265,7 +265,8 @@ draft unchanged.
 - The card shows where the message goes, the parent message and the file. The draft is the editable
   document below it.
 - **Send** (`⌘S`) posts only if the document still holds the draft exactly. The post runs on the
-  host under Activity, and `passe slack-post` prints the permalink. If you edited the draft, nothing
+  host under Activity, which drops it once the message is posted, and `passe slack-post` prints the
+  permalink. If you edited the draft, nothing
   is posted and the session gets your edits as a diff.
 - **Skip** tells the session to continue without a Slack post.
 - **Reject** (`⌘Y`) tells the session to wait for feedback before trying again. It keeps the
