@@ -19,13 +19,13 @@ export type AskCardContext = {
   text(): Promise<string | undefined>;
 };
 
-export type Settings = { slack: string[]; rules: string };
+export type Settings = { slack: string[] };
 export type Attachment = { path: string; name: string; bytes: number };
 export type Parent = { sender: string; text: string };
 export type Draft = { channel: string; thread?: string; where: string; parent?: Parent; file?: Attachment; text: string };
 export type Run = (argv: string[], input?: string) => Promise<{ code: number; out: string; err: string }>;
 
-const usage = "usage: passe slack-post CHANNEL [THREAD_TS] [--file PATH] < message, or passe slack-post --rules";
+const usage = "usage: passe slack-post CHANNEL [THREAD_TS] [--file PATH] < message";
 
 const expandHome = (path: string) => (path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
 
@@ -38,8 +38,7 @@ export function readSettings(file: URL = new URL("./plugin.json", import.meta.ur
   }
   const data = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const slack = Array.isArray(data.slack) && data.slack.every((part) => typeof part === "string") ? (data.slack as string[]) : [];
-  const rules = typeof data.rules === "string" ? data.rules : "";
-  return { slack: slack.map((part, index) => (index === 0 ? expandHome(part) : part)), rules };
+  return { slack: slack.map((part, index) => (index === 0 ? expandHome(part) : part)) };
 }
 
 function toolPath(env: NodeJS.ProcessEnv = process.env): string {
@@ -60,8 +59,7 @@ export const defaultRun: Run = (argv, input) =>
     child.stdin.end(input ?? "");
   });
 
-export function parseArgs(args: string[]): { rules: true } | { rules: false; channel: string; thread?: string; file?: string } {
-  if (args.length === 1 && args[0] === "--rules") return { rules: true };
+export function parseArgs(args: string[]): { channel: string; thread?: string; file?: string } {
   const positional: string[] = [];
   let file: string | undefined;
   for (let index = 0; index < args.length; index++) {
@@ -79,7 +77,7 @@ export function parseArgs(args: string[]): { rules: true } | { rules: false; cha
   const [channel, thread] = positional as [string, string | undefined];
   if (!/^[CDGUW][A-Z0-9]+$/.test(channel)) throw new Error(`${channel} is not a Slack channel or user ID. ${usage}`);
   if (thread !== undefined && !/^\d+\.\d+$/.test(thread)) throw new Error(`${thread} is not a Slack message timestamp. ${usage}`);
-  return { rules: false, channel, ...(thread && { thread }), ...(file && { file }) };
+  return { channel, ...(thread && { thread }), ...(file && { file }) };
 }
 
 async function lookup(slack: string[], run: Run, args: string[]): Promise<any> {
@@ -243,11 +241,7 @@ export function makeCli(settings: () => Settings = () => readSettings(), run: Ru
     summary: "show a Slack draft on a card and post it only when the user sends it unchanged",
     async run(args: string[], passe: PluginCliApi): Promise<number> {
       const parsed = parseArgs(args);
-      const { slack, rules } = settings();
-      if (parsed.rules) {
-        process.stdout.write(rules.trim() ? `${rules.trim()}\n` : "No drafting rules are configured in slack-post/plugin.json.\n");
-        return 0;
-      }
+      const { slack } = settings();
       if (!slack.length) throw new Error("Set slack in slack-post/plugin.json to the Slack CLI command.");
       const text = readDraft();
       if (!text.trim()) throw new Error(`the draft is empty. ${usage}`);

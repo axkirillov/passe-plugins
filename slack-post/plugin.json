@@ -1,6 +1,5 @@
 {
   "slack": [],
-  "rules": "",
   "keys": {
     "send": "s",
     "cancel": "y"

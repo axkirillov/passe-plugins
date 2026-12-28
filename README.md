@@ -258,7 +258,6 @@ draft unchanged.
 ```json
 {
   "slack": ["~/bin/slack"],
-  "rules": "Write in the first person. Read the conversation before drafting.",
   "keys": { "send": "s", "cancel": "y" }
 }
 ```
@@ -267,8 +266,6 @@ draft unchanged.
   runs it. The CLI must answer `user ID`, `channel ID` and `replies CHANNEL TS --limit 1` with
   Slack's JSON. It must post the text from stdin with `post CHANNEL [THREAD_TS] [--file PATH]` and
   print the permalink. It finds its own credentials.
-- `rules` is the drafting guidance that `passe slack-post --rules` prints for sessions. It is empty
-  in the shipped file.
 - `keys` maps the card's button IDs (`send`, `skip`, `cancel`) to ⌘ letters. A button without an entry has
   no letter.
 - Before opening a card, the session's side looks up the channel or person and the parent message.
@@ -282,6 +279,8 @@ draft unchanged.
 - **Skip** tells the session to continue without a Slack post.
 - **Reject** (`⌘Y`) tells the session to wait for feedback before trying again. It keeps the
   `cancel` ID so existing shortcuts still work. Both choices discard edits and post nothing.
+
+Keep drafting preferences in a skill of your own, outside this plugin.
 
 The plugin cannot stop a session from running the Slack CLI's own `post`. Deny that command in the
 harness settings.

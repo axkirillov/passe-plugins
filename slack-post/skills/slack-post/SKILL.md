@@ -7,10 +7,6 @@ description: Post a Slack message only after the user approves the draft on a Pa
 
 Never post to Slack any other way: not with the Slack CLI's `post`, the Slack API or a browser. Every message goes through `passe slack-post`, which shows your draft on a card. It posts only if the user sends it unchanged.
 
-## Before drafting
-
-Run `passe slack-post --rules` and follow the drafting rules it prints.
-
 ## Requesting a post
 
 Run it **in the background** with the draft on stdin, then end your turn and wait:

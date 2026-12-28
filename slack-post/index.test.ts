@@ -34,9 +34,9 @@ const answers = (table: Record<string, unknown>): { run: Run; calls: { argv: str
   return { run, calls };
 };
 
-assert.deepEqual(parseArgs(["--rules"]), { rules: true });
-assert.deepEqual(parseArgs(["C123"]), { rules: false, channel: "C123" });
-assert.deepEqual(parseArgs(["C123", "1700000000.000100", "--file", "a.csv"]), { rules: false, channel: "C123", thread: "1700000000.000100", file: "a.csv" });
+assert.throws(() => parseArgs(["--rules"]), /usage: passe slack-post/);
+assert.deepEqual(parseArgs(["C123"]), { channel: "C123" });
+assert.deepEqual(parseArgs(["C123", "1700000000.000100", "--file", "a.csv"]), { channel: "C123", thread: "1700000000.000100", file: "a.csv" });
 assert.throws(() => parseArgs([]), /usage: passe slack-post/);
 assert.throws(() => parseArgs(["#general"]), /not a Slack channel/);
 assert.throws(() => parseArgs(["C123", "yesterday"]), /not a Slack message timestamp/);
@@ -96,7 +96,7 @@ function card(shown: string | undefined, data: unknown = draft) {
 {
   const { run, calls } = answers({ "post C1 1700000000.000100": "https://example.slack.com/p1\n" });
   const { ctx, events, ran, activities } = card("Der Feed läuft wieder.\n");
-  const instance = openSlackPostCard(ctx, () => ({ slack, rules: "" }), run);
+  const instance = openSlackPostCard(ctx, () => ({ slack }), run);
   assert.deepEqual(await instance.press("send"), { ok: true });
   assert.deepEqual(events, ["complete"]);
   assert.deepEqual(ran, [{ ok: true, note: "https://example.slack.com/p1" }]);
@@ -107,7 +107,7 @@ function card(shown: string | undefined, data: unknown = draft) {
 {
   const { run, calls } = answers({});
   const { ctx, events } = card("Der Feed läuft wieder!");
-  const instance = openSlackPostCard(ctx, () => ({ slack, rules: "" }), run);
+  const instance = openSlackPostCard(ctx, () => ({ slack }), run);
   assert.deepEqual(await instance.press("send"), { ok: true });
   assert.deepEqual(events, ["decline"]);
   assert.equal(calls.length, 0);
@@ -116,7 +116,7 @@ function card(shown: string | undefined, data: unknown = draft) {
 {
   const { run, calls } = answers({});
   const { ctx, events } = card(undefined);
-  const instance = openSlackPostCard(ctx, () => ({ slack, rules: "" }), run);
+  const instance = openSlackPostCard(ctx, () => ({ slack }), run);
   const pressed = await instance.press("send");
   assert.equal(pressed.ok, false);
   assert.deepEqual(events, ["update"]);
@@ -132,7 +132,7 @@ for (const [button, shown, reply] of [
 ] as const) {
   const { run, calls } = answers({});
   const { ctx, events } = card(shown);
-  const instance = openSlackPostCard(ctx, () => ({ slack, rules: "" }), run);
+  const instance = openSlackPostCard(ctx, () => ({ slack }), run);
   assert.deepEqual(await instance.press(button), { ok: true });
   assert.deepEqual(events, [reply]);
   assert.equal(calls.length, 0);
@@ -141,7 +141,7 @@ for (const [button, shown, reply] of [
 {
   const { ctx, ran } = card("hi", { channel: "C1", where: "#x", text: "hi", file: { path: "/f/a.csv", name: "a.csv", bytes: 3 } });
   const { run, calls } = answers({});
-  const instance = openSlackPostCard(ctx, () => ({ slack, rules: "" }), run);
+  const instance = openSlackPostCard(ctx, () => ({ slack }), run);
   await instance.press("send");
   assert.deepEqual(calls[0]!.argv, ["/bin/slack", "post", "C1", "--file", "/f/a.csv"]);
   assert.equal(ran[0]!.ok, false);
@@ -150,7 +150,7 @@ for (const [button, shown, reply] of [
 
 {
   const { ctx, events } = card("hi", { nothing: true });
-  const instance = openSlackPostCard(ctx, () => ({ slack, rules: "" }), answers({}).run);
+  const instance = openSlackPostCard(ctx, () => ({ slack }), answers({}).run);
   assert.equal((await instance.press("send")).ok, false);
   assert.deepEqual(await instance.press("cancel"), { ok: true });
   assert.deepEqual(events, ["Draft rejected. Nothing was sent. Wait for feedback before trying again."]);
@@ -159,11 +159,10 @@ for (const [button, shown, reply] of [
 const dir = mkdtempSync(join(tmpdir(), "slack-post-test-"));
 try {
   const config = join(dir, "plugin.json");
-  writeFileSync(config, JSON.stringify({ slack: ["~/bin/slack", "--quiet"], rules: "Write in German." }));
+  writeFileSync(config, JSON.stringify({ slack: ["~/bin/slack", "--quiet"] }));
   const read = readSettings(new URL(`file://${config}`));
   assert.ok(read.slack[0]!.endsWith("/bin/slack") && !read.slack[0]!.startsWith("~"));
   assert.equal(read.slack[1], "--quiet");
-  assert.equal(read.rules, "Write in German.");
   writeFileSync(config, "{");
   assert.throws(() => readSettings(new URL(`file://${config}`)), /Cannot read slack-post\/plugin.json/);
 
@@ -183,7 +182,7 @@ try {
     "channel C1": { channel: { name: "feed-alerts" } },
     "replies C1 1700000000.000100 --limit 1": { messages: [{ ts: "1700000000.000100", username: "bot", text: "Alert" }] },
   });
-  const cli = makeCli(() => ({ slack, rules: "" }), run, () => "  Der Feed läuft wieder.\n\n");
+  const cli = makeCli(() => ({ slack }), run, () => "  Der Feed läuft wieder.\n\n");
   assert.equal(await cli.run(["C1", "1700000000.000100"], passe), 0);
   assert.deepEqual(asked, [{
     kind: "slack-post",
@@ -192,8 +191,8 @@ try {
     declinedText: "not sent",
   }]);
 
-  await assert.rejects(makeCli(() => ({ slack, rules: "" }), run, () => " \n").run(["C1"], passe), /draft is empty/);
-  await assert.rejects(makeCli(() => ({ slack: [], rules: "" }), run, () => "hi").run(["C1"], passe), /Set slack/);
+  await assert.rejects(makeCli(() => ({ slack }), run, () => " \n").run(["C1"], passe), /draft is empty/);
+  await assert.rejects(makeCli(() => ({ slack: [] }), run, () => "hi").run(["C1"], passe), /Set slack/);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
