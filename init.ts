@@ -11,7 +11,7 @@ export default function (passe: PasseInit) {
   ]) passe.use(`./plugins/${name}`);
 
   for (const name of [
-    "cleanup", "codex-hook-review", "done", "error-ledger", "fixer",
+    "claude-login", "cleanup", "codex-hook-review", "done", "error-ledger", "fixer",
     "park-working", "plugin-update", "quiet-activity", "tool-update",
   ]) passe.use(`./config/${name}`);
 

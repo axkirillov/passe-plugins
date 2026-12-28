@@ -290,3 +290,11 @@ harness settings.
 ## Task cleanup
 
 Install [cleanup](cleanup/README.md) to register disposable resources for automatic, checked retirement on final task completion. The plugin includes the cleanup skill and records outcomes in the task log.
+
+## Claude Code login
+
+With the Claude harness enabled, Activity checks the local Claude CLI at startup and every
+15 minutes. **Renew Claude Code login** appears within 48 hours of the reported deadline.
+After expiry, choose **Sign in** instead. Complete the browser flow once. Passe checks for a
+later deadline and leaves open chats running. Retry interrupted turns after checking what
+already ran. If a chat still reports an expired login, resume it in a fresh Claude process.
