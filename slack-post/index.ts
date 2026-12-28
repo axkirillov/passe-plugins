@@ -190,6 +190,8 @@ const sameText = (a: string, b: string) => a.trim() === b.trim();
 
 export function openSlackPostCard(ctx: AskCardContext, settings: () => Settings = () => readSettings(), run: Run = defaultRun) {
   const draft = draftOf(ctx.data);
+  const returnEdits = (shown: string) =>
+    ctx.replyAndClose(`Draft edited. Nothing was sent. Review the edited text below before resubmitting.\n\n${shown}`);
   let trouble: string | undefined = draft ? undefined : "This card has no draft to send.";
   let busy = false;
   const face = () =>
@@ -204,7 +206,7 @@ export function openSlackPostCard(ctx: AskCardContext, settings: () => Settings 
         if (buttonId === "skip" && draft) return await ctx.replyAndClose("Skipped. No Slack post needed. Continue the task.");
         if (buttonId === "cancel") {
           const shown = draft ? await ctx.text() : undefined;
-          if (draft && shown !== undefined && !sameText(shown, draft.text)) return await ctx.decline();
+          if (draft && shown !== undefined && !sameText(shown, draft.text)) return await returnEdits(shown);
           return await ctx.replyAndClose("Draft rejected. Nothing was sent. Wait for feedback before trying again.");
         }
         if (buttonId !== "send") return { ok: false, why: `unknown slack-post button "${buttonId}".` };
@@ -215,7 +217,7 @@ export function openSlackPostCard(ctx: AskCardContext, settings: () => Settings 
           show();
           return { ok: false, why: trouble };
         }
-        if (!sameText(shown, draft.text)) return ctx.decline();
+        if (!sameText(shown, draft.text)) return returnEdits(shown);
         const { slack } = settings();
         if (!slack.length) {
           trouble = "Set slack in slack-post/plugin.json to the Slack CLI command; nothing was sent.";

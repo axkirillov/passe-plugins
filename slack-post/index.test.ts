@@ -109,7 +109,7 @@ function card(shown: string | undefined, data: unknown = draft) {
   const { ctx, events } = card("Der Feed läuft wieder!");
   const instance = openSlackPostCard(ctx, () => ({ slack }), run);
   assert.deepEqual(await instance.press("send"), { ok: true });
-  assert.deepEqual(events, ["decline"]);
+  assert.deepEqual(events, ["Draft edited. Nothing was sent. Review the edited text below before resubmitting.\n\nDer Feed läuft wieder!"]);
   assert.equal(calls.length, 0);
 }
 
@@ -128,7 +128,7 @@ for (const [button, shown, reply] of [
   ["skip", "edited draft", "Skipped. No Slack post needed. Continue the task."],
   ["cancel", "Der Feed läuft wieder.", "Draft rejected. Nothing was sent. Wait for feedback before trying again."],
   ["cancel", undefined, "Draft rejected. Nothing was sent. Wait for feedback before trying again."],
-  ["cancel", "Bitte kürzer.", "decline"],
+  ["cancel", "Bitte kürzer.", "Draft edited. Nothing was sent. Review the edited text below before resubmitting.\n\nBitte kürzer."],
 ] as const) {
   const { run, calls } = answers({});
   const { ctx, events } = card(shown);
