@@ -5,7 +5,7 @@ description: Use passe pr for every pull request operation, including creating, 
 
 # PR ledger
 
-Use `passe pr` for all pull request operations. Use the same subcommands and flags as `gh pr` except for merging. For PR-related REST and GraphQL requests use `passe pr api` with the arguments to `gh api`.
+Use `passe pr` for all pull request operations inside a session. Use the same subcommands and flags as `gh pr` except for merging. For PR-related REST and GraphQL requests use `passe pr api` with the arguments to `gh api`. (Standalone shell wake commands passed to `passe schedule` run outside a session via `zsh -c`, so `gh` is expected there.)
 
 Creating a PR with `passe pr create` links it to this task. If you already have a PR, including work begun before the ledger was installed, run `passe pr attach <URL>`. Use full GitHub PR URLs. Check the task's PRs with `passe pr links`. Reading or reviewing a PR leaves ownership unchanged. Use `passe pr detach <URL>` to correct a link. This leaves the PR open.
 
