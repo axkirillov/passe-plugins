@@ -26,6 +26,7 @@ export default function (passe: PasseInit) {
     },
   });
 
+  passe.use("./config/calendar");
   passe.use("./config/merge");
 
   for (const name of ["machines", "provider", "slack-post", "usage", "worktrees"]) {

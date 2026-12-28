@@ -285,6 +285,24 @@ Keep drafting preferences in a skill of your own, outside this plugin.
 The plugin cannot stop a session from running the Slack CLI's own `post`. Deny that command in the
 harness settings.
 
+## calendar
+
+Provides `passe calendar EMAIL [--on YYYY-MM-DD] [--until YYYY-MM-DD]`, which prints the events in a
+Google calendar that you can see. It calls Google's Calendar MCP server directly, so a lookup uses no
+model and no tokens. Without `--on` it shows today. `--until` includes the day it names.
+
+It needs [hush](https://github.com/axkirillov/hush) and one setup:
+
+1. In a Google Cloud project, enable `calendar-json.googleapis.com` and `calendarmcp.googleapis.com`.
+2. Create an OAuth client of the type **Desktop app** with **Use this client for an AI-powered agent**
+   selected.
+3. Store its ID and secret with `hush ask GOOGLE_CALENDAR_CLIENT_ID` and
+   `hush ask GOOGLE_CALENDAR_CLIENT_SECRET`.
+4. Run `passe calendar login` and sign in. The login can read events and change nothing. It is stored
+   in hush as `GOOGLE_CALENDAR_REFRESH_TOKEN`.
+
+`calendar/plugin.json` holds the hush command, the names of the secrets and an optional `timeZone`.
+
 ## Task cleanup
 
 Install [cleanup](cleanup/README.md) to register disposable resources for automatic, checked retirement on final task completion. The plugin includes the cleanup skill and records outcomes in the task log.

@@ -1,0 +1,8 @@
+{
+  "hush": ["hush"],
+  "secrets": {
+    "clientId": "GOOGLE_CALENDAR_CLIENT_ID",
+    "clientSecret": "GOOGLE_CALENDAR_CLIENT_SECRET",
+    "refreshToken": "GOOGLE_CALENDAR_REFRESH_TOKEN"
+  }
+}
