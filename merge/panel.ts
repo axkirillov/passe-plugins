@@ -11,7 +11,8 @@ type PanelApi = {
 
 const css = `
 .merge-queue { padding-top: 10px; }
-.merge-queue .warning { padding: 0 var(--gutter); }
+.merge-queue-pause { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 var(--gutter) 8px; }
+.merge-queue-pause[hidden] { display: none; }
 .merge-queue .trouble { margin: 0 var(--gutter) 8px; }
 .merge-queue .what { display: block; width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
 .merge-queue-about { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 11px; }
@@ -31,7 +32,7 @@ export function byRepo(merges: QueuedMerge[]): [string, QueuedMerge[]][] {
   return [...groups];
 }
 
-const pauseEnd = (until: number) => new Date(until).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+export const hidesTab = (queue: MergeQueue) => !queue.paused && !queue.merges.length;
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = ""): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -44,7 +45,11 @@ export function mount(element: HTMLElement, api: PanelApi): () => void {
   api.style(css);
   api.hide(true);
   element.classList.add("merge-queue");
-  const pause = make("div", "warning");
+  const pause = make("div", "merge-queue-pause");
+  const resuming = make("button", "button", "Resume");
+  resuming.type = "button";
+  resuming.addEventListener("click", () => void ask("resume", "Merges could not be resumed"));
+  pause.append(make("span", "warning", "Merges are paused"), resuming);
   const trouble = make("div", "trouble");
   trouble.setAttribute("role", "alert");
   trouble.toggleAttribute("data-hidden", true);
@@ -57,13 +62,13 @@ export function mount(element: HTMLElement, api: PanelApi): () => void {
     trouble.toggleAttribute("data-hidden", !why);
   }
 
-  async function open(file: string) {
+  async function ask(message: unknown, failed: string) {
     say("");
     try {
-      const answer = await api.send({ open: file }) as { ok: boolean; why?: string };
-      if (!answer.ok) say(answer.why ?? "The card could not be opened.");
+      const answer = await api.send(message) as { ok: boolean; why?: string };
+      if (!answer.ok) say(answer.why ?? `${failed}.`);
     } catch (error) {
-      say(`The card could not be opened: ${error instanceof Error ? error.message : String(error)}`);
+      say(`${failed}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -79,7 +84,7 @@ export function mount(element: HTMLElement, api: PanelApi): () => void {
     const row = make("div", "row");
     const title = make("button", "what", merge.title);
     title.type = "button";
-    title.addEventListener("click", () => void open(merge.file));
+    title.addEventListener("click", () => void ask({ open: merge.file }, "The card could not be opened"));
     const about = make("div", "merge-queue-about");
     about.append(
       ...merge.prs.map(pr => reference(`#${pr.number}`, pr.url)),
@@ -92,8 +97,8 @@ export function mount(element: HTMLElement, api: PanelApi): () => void {
 
   function draw() {
     api.count(queue.merges.length);
-    api.hide(!queue.merges.length);
-    pause.textContent = queue.pausedUntil ? `paused until ${pauseEnd(queue.pausedUntil)}` : "";
+    api.hide(hidesTab(queue));
+    pause.hidden = !queue.paused;
     list.replaceChildren(...byRepo(queue.merges).flatMap(([repo, merges]) => {
       const heading = make("div", "group", repo);
       heading.append(make("span", "n", String(merges.length)));

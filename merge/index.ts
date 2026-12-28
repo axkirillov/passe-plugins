@@ -11,7 +11,7 @@ export const panel = { id: "merges", title: "merges", serve: serveQueue };
 
 const exec = promisify(execFile);
 
-export type PluginAskOptions = { kind: string; message: string; data?: unknown; declinedText?: string; showWhilePaused?: boolean };
+export type PluginAskOptions = { kind: string; message: string; data?: unknown; declinedText?: string };
 export type PluginCliApi = { taskHome: string; caller(): Owner & { cwd: string; machine?: string }; commandIn?(cwd: string, argv: string[]): { cwd: string; argv: string[] }; ask(options: PluginAskOptions): Promise<number> };
 export type AskCardButton = { id: string; label: string; key?: string; tone?: "primary" | "default"; disabled?: boolean };
 export type AskCardFace = { pauseKind?: { label: string; description: string }; heading: string; subtitle?: string; subtitleKind?: "command"; buttons: AskCardButton[]; trouble?: string };
@@ -28,7 +28,7 @@ export type AskCardContext = {
   session(): Promise<AskCardSession | undefined>;
   update(face?: AskCardFace): void;
   decline(): Promise<AskCardResult>;
-  pausedUntil?(): number | undefined;
+  paused?(): boolean;
   queue?(): Promise<AskCardResult>;
   complete(run: () => Promise<AskCardRunResult>, activity: AskCardActivity): Promise<AskCardResult>;
   openUrl(url: string): void;
@@ -227,14 +227,10 @@ export async function readPrDiffs(
   }];
 }
 
-const pauseEnd = (until: number) => new Date(until).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-
-const longestTimer = 2 ** 31 - 1;
-
 export function mergeFace(
   reading: MergeReading,
   command?: string,
-  options: { diffing?: boolean; trouble?: string; canDiff?: boolean; pausedUntil?: number } = {},
+  options: { diffing?: boolean; trouble?: string; canDiff?: boolean; paused?: boolean } = {},
 ): AskCardFace {
   const urls = mergePrUrls(reading, command);
   const diffing = !!options.diffing;
@@ -247,14 +243,15 @@ export function mergeFace(
       : "Merge PR?";
   const trouble = options.trouble ?? (typeof reading === "object" && !reading.ok ? reading.why : undefined);
   const cannotMerge = typeof reading === "string" || !reading.ok || diffing;
-  const paused = options.pausedUntil !== undefined && reading !== "merging";
+  const paused = !!options.paused && reading !== "merging";
+  const merge: AskCardButton = { id: "merge", label: reading === "merging" ? "Merging…" : "Merge", tone: "primary", disabled: cannotMerge };
   const decisions: AskCardButton[] = paused
     ? [
-      { id: "queue", label: "Queue", tone: "primary", disabled: diffing },
-      { id: "override", label: "Override (merge anyway)", disabled: cannotMerge },
+      merge,
+      { id: "queue", label: "Keep in queue", disabled: diffing },
     ]
     : [
-      { id: "merge", label: reading === "merging" ? "Merging…" : "Merge", tone: "primary", disabled: cannotMerge },
+      merge,
       { id: "not-yet", label: "Not yet", disabled: reading === "merging" },
     ];
   const buttons: AskCardButton[] = [
@@ -271,12 +268,12 @@ export function mergeFace(
     },
   ];
   return {
-    heading: paused ? `Merges are paused until ${pauseEnd(options.pausedUntil!)}. ${heading}` : heading,
+    heading,
     ...(command ? { subtitle: command, subtitleKind: "command" as const } : {}),
     ...(command && reading !== "merging" && !diffing && !paused && {
       pauseKind: {
         label: "Pause merge reviews",
-        description: "Hide the waiting merge requests until the selected time. New ones still open, and you can queue each one or merge it anyway.",
+        description: "Move waiting and new merge requests to the merges tab until you resume. You can still open and merge each one from there.",
       },
     }),
     buttons,
@@ -301,18 +298,11 @@ export function openMergeCard(
   let trouble: string | undefined;
   let disposed = false;
 
-  let pauseTimer: NodeJS.Timeout | undefined;
-
   const refresh = () => {
     if (!disposed) ctx.update();
   };
 
-  const pausedUntil = () => {
-    const until = ctx.queue && ctx.pausedUntil?.();
-    clearTimeout(pauseTimer);
-    if (until && !disposed) pauseTimer = setTimeout(refresh, Math.min(Math.max(until - Date.now(), 0) + 1, longestTimer)).unref();
-    return until;
-  };
+  const paused = () => !!ctx.queue && !!ctx.paused?.();
 
   if (command && reading === "reading") {
     void (async () => {
@@ -325,10 +315,9 @@ export function openMergeCard(
   }
 
   return {
-    face: () => mergeFace(reading, command, { diffing, trouble, canDiff: !!ctx.reviewDiff, pausedUntil: pausedUntil() }),
+    face: () => mergeFace(reading, command, { diffing, trouble, canDiff: !!ctx.reviewDiff, paused: paused() }),
     dispose() {
       disposed = true;
-      clearTimeout(pauseTimer);
     },
     async press(buttonId: string): Promise<AskCardResult> {
       if (reading === "merging") return { ok: false, why: "The merge command is still running." };
@@ -337,10 +326,6 @@ export function openMergeCard(
         const queued = await ctx.queue?.() ?? { ok: false, why: "This Passe build cannot queue a card." };
         if (!queued.ok) refresh();
         return queued;
-      }
-      if (buttonId === "merge" && pausedUntil()) {
-        refresh();
-        return { ok: false, why: "Merges are paused. Queue this one or merge it anyway." };
       }
       if (buttonId === "open") {
         const urls = mergePrUrls(reading, command);
@@ -383,7 +368,7 @@ export function openMergeCard(
           refresh();
         }
       }
-      if (buttonId === "merge" || buttonId === "override") {
+      if (buttonId === "merge") {
         if (!command || typeof reading === "string" || !reading.ok) {
           return { ok: false, why: (typeof reading === "object" && !reading.ok ? reading.why : undefined) || "There is no PR to merge." };
         }
@@ -439,7 +424,6 @@ export const mergeCli = {
       message,
       data: { command, prs: guarded.prs },
       declinedText: "not yet",
-      showWhilePaused: true,
     });
   },
 };

@@ -2,18 +2,19 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type WaitingAsk = { file: string; sessionId: string; at: number; hidden: boolean; data?: unknown };
-export type WaitingAsks = { pausedUntil?: number; asks: WaitingAsk[] };
+export type WaitingAsks = { paused?: boolean; asks: WaitingAsk[] };
 export type PanelServeApi = {
   taskHome: string;
   send(message: unknown): void;
   asks?: {
     watch(kind: string, handler: (waiting: WaitingAsks) => void): () => void;
     open(kind: string, file: string): { ok: true } | { ok: false; why: string };
+    resume?(kind: string): { ok: true } | { ok: false; why: string };
   };
 };
 export type QueuedPr = { number: number; url: string };
 export type QueuedMerge = { file: string; at: number; repo: string; title: string; prs: QueuedPr[]; ticket?: { key: string; url?: string } };
-export type MergeQueue = { pausedUntil?: number; merges: QueuedMerge[] };
+export type MergeQueue = { paused?: boolean; merges: QueuedMerge[] };
 
 const ticketKey = /\b[A-Z][A-Z0-9]+-\d+\b/;
 const pullUrl = /https:\/\/github\.com\/[\w.-]+\/([\w.-]+)\/pull\/(\d+)/g;
@@ -56,13 +57,14 @@ export function queuedMerge(ask: WaitingAsk, site?: string): QueuedMerge {
 
 export function serveQueue({ taskHome, send, asks }: PanelServeApi) {
   let queue: MergeQueue = { merges: [] };
-  const stop = asks?.watch("merge", ({ pausedUntil, asks: waiting }) => {
+  const stop = asks?.watch("merge", ({ paused, asks: waiting }) => {
     const site = jiraSite(taskHome);
-    queue = { ...(pausedUntil && { pausedUntil }), merges: waiting.map(ask => queuedMerge(ask, site)) };
+    queue = { ...(paused && { paused }), merges: waiting.map(ask => queuedMerge(ask, site)) };
     send(queue);
   });
   return {
     receive(message: unknown) {
+      if (message === "resume") return asks?.resume?.("merge") ?? { ok: false, why: "This Passe build cannot resume merges." };
       const file = (message as { open?: unknown } | null)?.open;
       if (typeof file !== "string") return queue;
       return asks?.open("merge", file) ?? { ok: false, why: "This Passe build cannot open a waiting card." };
