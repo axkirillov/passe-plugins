@@ -43,3 +43,19 @@ try {
 } finally {
   plugin.onStop(api);
 }
+
+let checks = 0;
+const recovery = reminder(async login => {
+  assert.equal(login, false);
+  if (!checks++) throw new Error("Status unavailable");
+  return '{"loggedIn":false}';
+});
+try {
+  await recovery.onReady(api);
+  assert.equal(cards.at(-1)?.action, "Recheck");
+  await recovery.onAction("claude-login", api);
+  assert.equal(cards.at(-1)?.action, "Sign in");
+  assert.equal(checks, 2);
+} finally {
+  recovery.onStop(api);
+}

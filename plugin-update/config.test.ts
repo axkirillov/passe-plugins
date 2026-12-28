@@ -34,6 +34,7 @@ try {
     assert.ok(selected().includes("./plugins/" + name));
   }
   assert.ok(selected().includes("./config/merge"));
+  assert.ok(selected().includes("./config/claude-login"));
   assert.ok(selected().includes("./plugins/claude"));
   assert.ok(selected().includes("./plugins/pi"));
 } finally {
