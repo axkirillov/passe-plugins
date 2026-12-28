@@ -17,6 +17,12 @@ export function dayAfter(day: string): string {
   return next.toISOString().slice(0, 10);
 }
 
+export function halves(query: Query): [Query, Query] {
+  const [first, last] = [Date.parse(`${query.from}T00:00:00Z`), Date.parse(`${query.until}T00:00:00Z`)];
+  const middle = new Date(first + Math.floor((last - first) / 86_400_000 / 2) * 86_400_000).toISOString().slice(0, 10);
+  return [{ ...query, until: middle }, { ...query, from: dayAfter(middle) }];
+}
+
 export function dayIn(timeZone: string, at: Date): string {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
     .formatToParts(at).map(part => [part.type, part.value]));
@@ -74,8 +80,10 @@ export function describe(event: CalendarEvent, timeZone: string): string {
   return `${when(event, timeZone)} | ${notes.join(", ")} | ${event.summary?.replace(/\s+/g, " ").trim() || "(no title visible)"}`;
 }
 
-export function report(events: CalendarEvent[], query: Query): string {
+export function report(events: CalendarEvent[], query: Query, blocked: string[] = []): string {
   const span = query.from === query.until ? query.from : `${query.from} to ${query.until}`;
   const shown = events.filter(event => event.status !== "cancelled");
-  return [`${query.email}, ${span} (${query.timeZone})`, ...(shown.length ? shown.map(event => describe(event, query.timeZone)) : ["No events."])].join("\n");
+  const refused = blocked.map(day => `${day} | not readable: Google blocks this day because of a data policy`);
+  const lines = [...shown.map(event => describe(event, query.timeZone)), ...refused];
+  return [`${query.email}, ${span} (${query.timeZone})`, ...(lines.length ? lines : ["No events."])].join("\n");
 }

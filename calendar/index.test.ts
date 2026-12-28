@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { dayAfter, describe, parseArgs, report } from "./events.ts";
-import { accessToken, listEvents, loginExpired, rpcAnswer, type Fetch } from "./google.ts";
+import { dayAfter, describe, halves, parseArgs, report } from "./events.ts";
+import { accessToken, listEvents, loginExpired, readableEvents, rpcAnswer, type Fetch } from "./google.ts";
 import { calendarCli, type Run, type Settings } from "./index.ts";
 import { login } from "./login.ts";
 
@@ -33,6 +33,21 @@ const pages: Fetch = async (_url, init) => {
 assert.deepEqual((await listEvents("token", query, pages)).map(event => event.summary), ["one", "two"]);
 assert.deepEqual([asked[0].calendarId, asked[0].startTime, asked[0].endTime, asked[1].pageToken], ["a@example.com", "2026-12-24T00:00:00", "2026-12-25T00:00:00", "next"]);
 await assert.rejects(listEvents("token", query, async () => json({ result: { isError: true, content: [{ type: "text", text: "Not Found" }] } })), /Not Found/);
+
+const week = { ...query, from: "2026-12-30", until: "2027-01-05" };
+assert.deepEqual(halves(week).map(half => [half.from, half.until]), [["2026-12-30", "2027-01-02"], ["2027-01-03", "2027-01-05"]]);
+assert.deepEqual(halves({ ...query, until: "2026-12-25" }).map(half => [half.from, half.until]), [["2026-12-24", "2026-12-24"], ["2026-12-25", "2026-12-25"]]);
+const refusing: Fetch = async (_url, init) => {
+  const { startTime, endTime } = JSON.parse(String(init!.body)).params.arguments;
+  if (startTime < "2027-01-06" && endTime > "2027-01-05T00:00:00") return json({ result: { isError: true, content: [{ type: "text", text: "Cannot complete request because one or more events are restricted by DLP or grounding policies." }] } });
+  return json({ result: { structuredContent: { events: [{ summary: "Urlaub", start: { date: "2026-12-30" }, end: { date: "2027-01-05" } }] } } });
+};
+const partial = await readableEvents("token", week, refusing);
+assert.deepEqual(partial.blocked, ["2027-01-05"]);
+assert.deepEqual(partial.events.map(event => event.summary), ["Urlaub"]);
+assert.match(report(partial.events, week, partial.blocked), /Urlaub\n2027-01-05 \| not readable/);
+assert.doesNotMatch(report([], week, ["2027-01-05"]), /No events/);
+await assert.rejects(readableEvents("token", week, async () => json({ result: { isError: true, content: [{ type: "text", text: "Not Found" }] } })), /Not Found/);
 await assert.rejects(accessToken({ clientId: "i", clientSecret: "s" }, "r", async () => json({ error: "invalid_grant" }, 400)), new RegExp(loginExpired));
 
 let exchanged: URLSearchParams | undefined;

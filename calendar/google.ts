@@ -1,8 +1,9 @@
 import type { CalendarEvent, Query } from "./events.ts";
-import { dayAfter } from "./events.ts";
+import { dayAfter, halves } from "./events.ts";
 
 export type Client = { clientId: string; clientSecret: string };
 export type Fetch = typeof fetch;
+export class PolicyRefusal extends Error {}
 
 const endpoint = "https://calendarmcp.googleapis.com/mcp/v1";
 const tokenEndpoint = "https://oauth2.googleapis.com/token";
@@ -48,7 +49,10 @@ async function callTool(token: string, name: string, args: object, io: Fetch): P
   try { body = rpcAnswer(answer.headers.get("content-type") ?? "", text); }
   catch { throw new Error(`Google Calendar answered ${answer.status} without a readable result.`); }
   const said = body.result?.content?.find((part: any) => part.type === "text")?.text;
-  if (body.error || body.result?.isError || !answer.ok) throw new Error(`Google Calendar: ${body.error?.message ?? said ?? answer.status}`);
+  if (body.error || body.result?.isError || !answer.ok) {
+    const reason = `Google Calendar: ${body.error?.message ?? said ?? answer.status}`;
+    throw /restricted by DLP/i.test(reason) ? new PolicyRefusal(reason) : new Error(reason);
+  }
   if (body.result?.structuredContent) return body.result.structuredContent;
   if (typeof said !== "string") throw new Error("Google Calendar sent an empty result.");
   return JSON.parse(said);
@@ -72,4 +76,21 @@ export async function listEvents(token: string, query: Query, io: Fetch = fetch)
     pageToken = page.nextPageToken || undefined;
   } while (pageToken);
   return events;
+}
+
+export async function readableEvents(token: string, query: Query, io: Fetch = fetch): Promise<{ events: CalendarEvent[]; blocked: string[] }> {
+  try {
+    return { events: await listEvents(token, query, io), blocked: [] };
+  } catch (error) {
+    if (!(error instanceof PolicyRefusal)) throw error;
+    if (query.from === query.until) return { events: [], blocked: [query.from] };
+    const [earlier, later] = halves(query);
+    const first = await readableEvents(token, earlier, io);
+    const second = await readableEvents(token, later, io);
+    const seen = new Set(first.events.map(event => JSON.stringify(event)));
+    return {
+      events: [...first.events, ...second.events.filter(event => !seen.has(JSON.stringify(event)))],
+      blocked: [...first.blocked, ...second.blocked],
+    };
+  }
 }

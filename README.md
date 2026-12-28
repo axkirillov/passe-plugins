@@ -289,7 +289,8 @@ harness settings.
 
 Provides `passe calendar EMAIL [--on YYYY-MM-DD] [--until YYYY-MM-DD]`, which prints the events in a
 Google calendar that you can see. It calls Google's Calendar MCP server directly, so a lookup uses no
-model and no tokens. Without `--on` it shows today. `--until` includes the day it names.
+model and no tokens. Without `--on` it shows today. `--until` includes the day it names. When a Google
+data policy blocks part of the range, it shows the readable days and names the blocked ones.
 
 It needs [hush](https://github.com/axkirillov/hush) and one setup:
 

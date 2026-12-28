@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { report } from "./events.ts";
-import { accessToken, listEvents } from "./google.ts";
+import { accessToken, readableEvents } from "./google.ts";
 import { login } from "./login.ts";
 
 export type Job = { kind: "login"; save: string[] } | { kind: "events"; email: string; from: string; until: string; timeZone: string };
@@ -24,7 +24,8 @@ async function run(job: Job): Promise<void> {
     console.log("The calendar login is saved.");
     return;
   }
-  console.log(report(await listEvents(await accessToken(client, refreshToken), job), job));
+  const { events, blocked } = await readableEvents(await accessToken(client, refreshToken), job);
+  console.log(report(events, job, blocked));
 }
 
 run(JSON.parse(process.argv[2]!) as Job).catch(error => {
