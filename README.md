@@ -70,7 +70,7 @@ Edit [tool-update/plugin.json](tool-update/plugin.json) in the installed plugin 
 
 Omit `path` for a plain text version. Versions use three numeric components. `skipIfSet` lists environment variables that disable checks. `replaceOffer` suppresses a matching local Activity offer by ID prefix and version. `requireLocal` rejects a launcher in a shared folder.
 
-The defaults run standalone Codex on macOS, update Pi separately on the Mac and VM, and use Nix for VM Codex and Claude Code. Mac Claude keeps its own automatic updates. Pi updates only the CLI, leaving shared extensions to the **Update Pi** menu command.
+The defaults run standalone Codex on macOS, update Pi separately on the Mac and VM, and use Nix for VM Codex and Claude Code. The Atlassian `twg` CLI updates on the Mac with `twg upgrade`, which also refreshes any `twg` agent skills installed there. Mac Claude keeps its own automatic updates. Pi updates only the CLI, leaving shared extensions to the **Update Pi** menu command.
 
 Nix targets require the `machines` plugin and an active `vm` profile backed by a shared locked flake. The supplied ARM Linux configuration maps release assets and manifest fields to SHA-256 values in `codexPin` and `claudePin`. The plugin checks the active profile against the flake, edits the configured version and hashes together in `vm/flake.nix`, runs `passe vm install` once per machine and verifies the installed versions. The edits stay local. If installation fails and the old profile remains active, the plugin restores the previous flake unless it changed concurrently.
 

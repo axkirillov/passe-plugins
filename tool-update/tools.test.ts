@@ -87,10 +87,10 @@ const services: Parameters<typeof tools>[1] = {
 };
 const plan = await tools(config, services);
 assert.deepEqual(plan.problems, []);
-assert.equal(plan.jobs.flatMap(job => job.labels).length, 5);
+assert.equal(plan.jobs.flatMap(job => job.labels).length, 6);
 assert.deepEqual(calls, []);
 for (const job of plan.jobs) await job.apply();
-assert.deepEqual(calls, ["Mac codex update", "Mac pi update --self --no-approve", "Linux pi update --self --no-approve", "codexPin claudePin"]);
+assert.deepEqual(calls, ["Mac codex update", "Mac pi update --self --no-approve", "Linux pi update --self --no-approve", "Mac twg upgrade --yes", "codexPin claudePin"]);
 const reads: string[] = [];
 const retryPlan = await tools(config, {
   ...services,
@@ -103,12 +103,12 @@ const retryPlan = await tools(config, {
   },
 }, async () => { reads.push("wait"); });
 assert.deepEqual(reads, [
-  "Mac Codex", "Linux Codex", "Linux Claude Code", "Mac Pi", "Linux Pi",
+  "Mac Codex", "Linux Codex", "Linux Claude Code", "Mac Pi", "Linux Pi", "Mac TWG",
   "wait", "Linux Codex", "Linux Claude Code", "Linux Pi",
 ]);
 assert.deepEqual(retryPlan.problems, []);
 assert.deepEqual(retryPlan.jobs.map(job => job.labels.length), [1, 2]);
-assert.equal(calls.length, 4);
+assert.equal(calls.length, 5);
 
 let attempts = 0;
 const unavailable = await tools(config, {
@@ -120,9 +120,9 @@ const unavailable = await tools(config, {
     throw Object.assign(new Error("private arguments"), { killed: tool.name === "Codex", code: 127 });
   },
 }, async () => {});
-assert.equal(attempts, 7);
+assert.equal(attempts, 8);
 assert.deepEqual(unavailable.problems, [
-  "Codex on Mac (command not found)", "Pi on Mac (command not found)",
+  "Codex on Mac (command not found)", "Pi on Mac (command not found)", "TWG on Mac (command not found)",
   "Codex on Linux (version check timed out)", "Claude Code on Linux (command exited with code 127)",
 ]);
 assert.deepEqual(unavailable.jobs, []);
@@ -137,5 +137,5 @@ assert.equal(calls.at(-1), "Mac other upgrade");
 assert.deepEqual(await tools(custom, { ...services, installed: async () => version }), { jobs: [], problems: [] });
 const partial = await tools(config, { ...services, resolve: async name => name === "VM" ? fail() : [mac] });
 assert.deepEqual(partial.problems, ["VM"]);
-assert.equal(partial.jobs.length, 2);
+assert.equal(partial.jobs.length, 3);
 console.log("ok configured tools, grouped profile activation, rollback and hook review");

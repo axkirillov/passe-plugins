@@ -42,6 +42,14 @@
         "Mac": { "command": ["pi", "update", "--self", "--no-approve"] },
         "VM": { "command": ["pi", "update", "--self", "--no-approve"], "requireLocal": true }
       }
+    },
+    {
+      "name": "TWG",
+      "check": ["twg", "--version"],
+      "release": { "url": "https://teamwork-graph.atlassian.com/cli/manifest.json", "path": "version" },
+      "install": {
+        "Mac": { "command": ["twg", "upgrade", "--yes"] }
+      }
     }
   ]
 }
