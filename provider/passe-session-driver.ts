@@ -46,7 +46,7 @@ async function main(o: Launch) {
       process.stdout.write("\x1b[?2004l");
     }
     process.stdin.pause();
-    if (opened) report("idle", false, true);
+    if (opened) report("idle", false, error ? "crashed" : "ended");
   }
 
   function state() {
