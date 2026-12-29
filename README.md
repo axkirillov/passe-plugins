@@ -142,6 +142,7 @@ The driver stores the thread ID and summary transcript under `~/.passe/harnesses
 Tracks failures handed to an `errorAction` plugin in `~/.passe/error-ledger.json` and shows one quiet
 `↻` *being handled in …* card per session under Activity.
 
+- Does nothing on a Passe that shows the working session on the failure's own card (`linksErrors`).
 - Suppresses repeat occurrences of the same error id while it is in the ledger and counts them on
   the card as *came back N×*.
 - Offers **go to it** for the handling session and a **dismiss** button that removes the entry from

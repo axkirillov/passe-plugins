@@ -113,6 +113,13 @@ try {
   ]);
   posted.length = 0;
 
+  const linking = { ...api, linksErrors: true as const };
+  activity.onReady(linking);
+  assert.equal(activity.onPost(repeat, linking), undefined, "a passe that links errors itself keeps the failure's own card");
+  activity.onErrorHandled({ task: "t4", worktree: "/tmp/w", dir: "/tmp/t4", pane: "", reports: [{ title: "Other", detail: "", where: "Activity", error: "linked" }] }, linking);
+  assert.equal(readLedger(file).some((e) => e.task === "t4"), false);
+  assert.equal(posted.length, 0);
+
   activity.onAction("unrelated:id", api);
   assert.equal(posted.length, 0, "other plugins' actions are ignored");
 
