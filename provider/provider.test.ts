@@ -191,6 +191,16 @@ assert.ok(!terminalArgs("unix:///x", session).includes("--cd"));
 assert.equal(started.cwd, process.cwd());
 assert.deepEqual(terminalArgs("unix:///x", next, "message").slice(-4), ["resume", threadId, "--", "message"]);
 
+const stopOf = (executable: string, script = "") => new Promise<string>(resolve => {
+  const server = new Server(["-e", script], process.env, executable);
+  server.onClose = error => resolve(error.message);
+});
+assert.equal(await stopOf(process.execPath, 'process.stderr.write("first\\n\\x1b[31mdisk full\\x1b[0m\\n"); process.exitCode = 7'),
+  "Codex app server stopped (exit code 7). Last error output: disk full");
+assert.equal(await stopOf(process.execPath, 'process.kill(process.pid, "SIGKILL")'),
+  "Codex app server stopped (killed by SIGKILL). It printed no error output.");
+assert.match(await stopOf(join(dir, "missing-codex")), /^Codex app server stopped \(spawn .* ENOENT\)/);
+
 if (process.env.PASSE_CODEX_CONTRACT) {
   const home = mkdtempSync(join(tmpdir(), "codex-home-"));
   const env = { HOME: home, CODEX_HOME: home, PATH: process.env.PATH };

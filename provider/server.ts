@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { stripVTControlCharacters } from "node:util";
 
 export class RpcError extends Error {
   code: number;
@@ -7,6 +8,11 @@ export class RpcError extends Error {
     super(message);
     this.code = code;
   }
+}
+
+export function stopMessage(ending: string, errors: string) {
+  const lastLine = stripVTControlCharacters(errors).trim().split("\n").at(-1)!.trim().slice(0, 300);
+  return `Codex app server stopped (${ending}). ${lastLine ? `Last error output: ${lastLine}` : "It printed no error output."}`;
 }
 
 export class Server {
@@ -19,11 +25,19 @@ export class Server {
   onRequest = async (_method: string, _params: any): Promise<unknown> => { throw new Error("Unsupported request"); };
 
   constructor(args: string[], env: NodeJS.ProcessEnv = process.env, executable = "codex") {
-    const child = this.child = spawn(executable, args, { env, stdio: ["pipe", "pipe", "ignore"] });
-    const fail = () => this.close(new Error("Codex app server stopped. Check the Codex installation and sign-in."));
-    child.on("error", fail);
-    child.stdin.on("error", fail);
-    child.on("close", fail);
+    const child = this.child = spawn(executable, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+    let recentErrors = "";
+    let ending = "";
+    const fail = (reason: string) => this.close(new Error(stopMessage(ending || reason, recentErrors)));
+    const failAfterOutput = (reason: string) => { setTimeout(() => fail(reason), 1000).unref(); };
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => { recentErrors = (recentErrors + chunk).slice(-4096); });
+    child.on("error", error => fail(error.message));
+    child.stdin.on("error", error => failAfterOutput(error.message));
+    child.on("exit", (code, signal) => {
+      ending = signal ? `killed by ${signal}` : `exit code ${code}`;
+      failAfterOutput(ending);
+    });
+    child.on("close", () => fail("closed"));
     createInterface({ input: child.stdout }).on("line", line => {
       try { this.receive(JSON.parse(line)); } catch { this.close(new Error("Cannot process Codex app-server event.")); }
     });
@@ -71,6 +85,7 @@ export class Server {
     if (this.closed) return;
     this.closed = true;
     this.child.stdin.end();
+    this.child.stderr.destroy();
     if (this.child.exitCode === null) this.child.kill();
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
