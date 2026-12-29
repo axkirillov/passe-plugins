@@ -8,14 +8,14 @@ import { linkOf, pullRequests, recordLinks, type Owner } from "./ledger.ts";
 import { serveQueue } from "./queue.ts";
 export { pullRequests };
 
-export const panel = { id: "merges", title: "merges", serve: serveQueue };
+export const panel = { id: "merges", title: "merge queue", serve: serveQueue };
 
 const exec = promisify(execFile);
 
 export type PluginAskOptions = { kind: string; message: string; data?: unknown; declinedText?: string };
 export type PluginCliApi = { taskHome: string; caller(): Owner & { cwd: string; machine?: string }; commandIn?(cwd: string, argv: string[]): { cwd: string; argv: string[] }; ask(options: PluginAskOptions): Promise<number> };
 export type AskCardButton = { id: string; label: string; key?: string; tone?: "primary" | "default"; disabled?: boolean };
-export type AskCardFace = { pauseKind?: { label: string; description: string }; heading: string; subtitle?: string; subtitleKind?: "command"; buttons: AskCardButton[]; trouble?: string };
+export type AskCardFace = { queueKind?: { label: string; description: string }; heading: string; subtitle?: string; subtitleKind?: "command"; buttons: AskCardButton[]; trouble?: string };
 export type AskCardResult = { ok: true } | { ok: false; why: string };
 export type AskCardRunResult = { ok: true; note: string } | { ok: false; why: string };
 export type DiffReviewResult = { edited: true; diff: string } | { edited: false } | { error: string };
@@ -29,7 +29,7 @@ export type AskCardContext = {
   session(): Promise<AskCardSession | undefined>;
   update(face?: AskCardFace): void;
   decline(): Promise<AskCardResult>;
-  paused?(): boolean;
+  queueing?(): boolean;
   queue?(): Promise<AskCardResult>;
   complete(run: () => Promise<AskCardRunResult>, activity: AskCardActivity): Promise<AskCardResult>;
   openUrl(url: string): void;
@@ -247,7 +247,7 @@ export async function readPrDiffs(
 export function mergeFace(
   reading: MergeReading,
   command?: string,
-  options: { diffing?: boolean; trouble?: string; canDiff?: boolean; paused?: boolean; waiting?: string } = {},
+  options: { diffing?: boolean; trouble?: string; canDiff?: boolean; queueing?: boolean; waiting?: string } = {},
 ): AskCardFace {
   const urls = mergePrUrls(reading, command);
   const diffing = !!options.diffing;
@@ -260,7 +260,7 @@ export function mergeFace(
       : "Merge PR?";
   const trouble = options.trouble ?? (typeof reading === "object" && !reading.ok ? reading.why : options.waiting);
   const cannotMerge = typeof reading === "string" || !reading.ok || diffing;
-  const paused = !!options.paused && reading !== "merging";
+  const queueing = !!options.queueing && reading !== "merging";
   const waiting = !!options.waiting && reading !== "merging";
   const merge: AskCardButton = {
     id: "merge",
@@ -268,7 +268,7 @@ export function mergeFace(
     tone: waiting ? "default" : "primary",
     disabled: cannotMerge,
   };
-  const decisions: AskCardButton[] = paused
+  const decisions: AskCardButton[] = queueing
     ? [
       merge,
       { id: "queue", label: "Keep in queue", disabled: diffing },
@@ -293,10 +293,10 @@ export function mergeFace(
   return {
     heading,
     ...(command ? { subtitle: command, subtitleKind: "command" as const } : {}),
-    ...(command && reading !== "merging" && !diffing && !paused && {
-      pauseKind: {
-        label: "Pause merge reviews",
-        description: "Move waiting and new merge requests to the merges tab until you resume. You can still open and merge each one from there.",
+    ...(command && reading !== "merging" && !diffing && !queueing && {
+      queueKind: {
+        label: "Turn on merge queue",
+        description: "Move waiting and new merge requests to the merge queue tab until you turn the queue off. You can still open and merge each one from there.",
       },
     }),
     buttons,
@@ -326,7 +326,7 @@ export function openMergeCard(
     if (!disposed) ctx.update();
   };
 
-  const paused = () => !!ctx.queue && !!ctx.paused?.();
+  const queueing = () => !!ctx.queue && !!ctx.queueing?.();
 
   const checkWaiting = async (cwd: string): Promise<string | undefined> => {
     const urls = mergePrUrls(reading, command);
@@ -351,7 +351,7 @@ export function openMergeCard(
   }
 
   return {
-    face: () => mergeFace(reading, command, { diffing, trouble, canDiff: !!ctx.reviewDiff, paused: paused(), waiting }),
+    face: () => mergeFace(reading, command, { diffing, trouble, canDiff: !!ctx.reviewDiff, queueing: queueing(), waiting }),
     dispose() {
       disposed = true;
     },

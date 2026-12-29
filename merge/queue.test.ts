@@ -46,7 +46,7 @@ try {
   writeFileSync(join(taskHome, "plugins", "jira-inbox", "plugin.json"), JSON.stringify({ site: "x.atlassian.net" }));
   const sent: any[] = [];
   const opened: string[] = [];
-  const resumed: string[] = [];
+  const stopped: string[] = [];
   let tell: ((waiting: WaitingAsks) => void) | undefined;
   const server = panel.serve({
     taskHome,
@@ -61,22 +61,22 @@ try {
         opened.push(`${kind}:${file}`);
         return { ok: true };
       },
-      resume(kind) {
-        resumed.push(kind);
+      stopQueue(kind) {
+        stopped.push(kind);
         return { ok: true };
       },
     },
   });
-  tell!({ paused: true, asks: [ask("one", 1, { prs: [pr("shop", 7, "AB-7 Close work")] })] });
+  tell!({ queueing: true, asks: [ask("one", 1, { prs: [pr("shop", 7, "AB-7 Close work")] })] });
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].paused, true);
+  assert.equal(sent[0].queueing, true);
   assert.equal(sent[0].merges[0].ticket.url, "https://x.atlassian.net/browse/AB-7");
   assert.deepEqual(server.receive("queue"), sent[0], "a panel that mounts later asks for the current queue");
   assert.deepEqual(server.receive({ open: "one" }), { ok: true });
   assert.deepEqual(opened, ["merge:one"]);
-  assert.deepEqual(server.receive("resume"), { ok: true });
-  assert.deepEqual(resumed, ["merge"]);
-  assert.equal(hidesTab({ paused: true, merges: [] }), false, "an empty queue still offers Resume during a pause");
+  assert.deepEqual(server.receive("stopQueue"), { ok: true });
+  assert.deepEqual(stopped, ["merge"]);
+  assert.equal(hidesTab({ queueing: true, merges: [] }), false, "an empty queue still offers Turn off while it is on");
   assert.equal(hidesTab({ merges: [] }), true);
   server.dispose();
   assert.equal(tell, undefined);
@@ -84,7 +84,7 @@ try {
   const older = panel.serve({ taskHome, send() {} });
   assert.deepEqual(older.receive("queue"), { merges: [] }, "a Passe build without asks keeps the tab hidden");
   assert.equal((older.receive({ open: "one" }) as { ok: boolean }).ok, false);
-  assert.equal((older.receive("resume") as { ok: boolean }).ok, false);
+  assert.equal((older.receive("stopQueue") as { ok: boolean }).ok, false);
   older.dispose();
   console.log("ok   the tab follows the queue and opens one card");
 } finally {

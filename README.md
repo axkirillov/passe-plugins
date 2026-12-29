@@ -232,13 +232,13 @@ Use `passe pr` for GitHub PR operations. For example, `passe pr create --fill` r
   session's worktree under Activity, verifies GitHub merged every PR, and returns the result to the
   waiting `passe pr merge` call.
 - **Not yet** (`⌘Y`) sends the card document back with any inline edits, or `the user replied with "not yet"`.
-- **Pause merge reviews** moves the waiting requests and every new one to the **merges** tab. The pause has no
-  end time and survives restarts. It lasts until you choose **Resume** in that tab. This needs a Passe build
-  whose panels have `asks.resume`.
-- The **merges** tab in the left column lists every waiting request by repository, oldest first. Click a title to
-  open that card and leave the others hidden. During a pause **Merge** works as usual on that card, and
+- **Turn on merge queue** moves the waiting requests and every new one to the **merge queue** tab. The queue has no
+  end time and survives restarts. It stays on until you choose **Turn off** in that tab. This needs a Passe build
+  whose panels have `asks.stopQueue`.
+- The **merge queue** tab in the left column lists every waiting request by repository, oldest first. Click a title to
+  open that card and leave the others hidden. While the queue is on, **Merge** works as usual on that card, and
   **Keep in queue** (`⌘U`) hides it again. Click a PR number or ticket to open it in the browser. The tab hides when
-  nothing waits and merges are not paused.
+  nothing waits and the queue is off.
 - **Diff** (`⌘D`) runs `gh pr diff` and hands the patch to the installed diff review plugin
   (`passe plugin install axkirillov/passe/plugins/diff-review` does it with relay). Editing and
   accepting the diff closes the merge card and sends the diff edits back to `passe pr merge`; accepting
