@@ -52,14 +52,14 @@ export async function reporter(o: Launch, session: ReturnType<typeof history>) {
   if (!state) throw new Error("Passe session state directory is missing.");
   mkdirSync(state, { recursive: true, mode: 0o700 });
   const path = join(state, `${process.pid}.json`);
-  return (status: string, childProcess = false, ended = false) => {
+  return (status: string, childProcess = false, exit?: "ended" | "crashed") => {
     const base = { pid: process.pid, driver: "codex", cwd: process.cwd(), childProcess };
-    if (ended) {
+    if (exit) {
       if (existsSync(path)) unlinkSync(path);
     } else {
       writeFileSync(`${path}.tmp`, JSON.stringify({ ...base, status, updatedAt: Date.now(), sessionId: session.id, sessionFile: session.file }), { mode: 0o600 });
       renameSync(`${path}.tmp`, path);
     }
-    writeReport(process.env.PASSE_SESSION_DIR, { ...base, transcript: session.file, activity: status, harnessId: session.id, ended });
+    writeReport(process.env.PASSE_SESSION_DIR, { ...base, transcript: session.file, activity: status, harnessId: session.id, ended: exit === "ended" });
   };
 }

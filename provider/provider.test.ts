@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { activity } from "./activity.ts";
 import { beforeWorktree } from "./before-worktree.ts";
 import { connect, prepare, serverArgs } from "./codex.ts";
-import { history, type Launch } from "./history.ts";
+import { history, reporter, type Launch } from "./history.ts";
 import { hookCommand, inspect, requireHook } from "./policy.ts";
 import { Server } from "./server.ts";
 import { codexEnv, settings, sessionProvider } from "./session-provider.ts";
@@ -200,6 +200,34 @@ assert.equal(await stopOf(process.execPath, 'process.stderr.write("first\\n\\x1b
 assert.equal(await stopOf(process.execPath, 'process.kill(process.pid, "SIGKILL")'),
   "Codex app server stopped (killed by SIGKILL). It printed no error output.");
 assert.match(await stopOf(join(dir, "missing-codex")), /^Codex app server stopped \(spawn .* ENOENT\)/);
+
+{
+  const reports = mkdtempSync(join(tmpdir(), "provider-report-"));
+  mkdirSync(join(reports, "hooks"));
+  writeFileSync(join(reports, "hooks", "session-report.mjs"),
+    'import { writeFileSync } from "node:fs"; import { join } from "node:path"; export const writeReport = (dir, report) => writeFileSync(join(dir, "report.json"), JSON.stringify(report));');
+  const before = { state: process.env.PASSE_STATE_DIR, session: process.env.PASSE_SESSION_DIR };
+  process.env.PASSE_STATE_DIR = join(reports, "state");
+  process.env.PASSE_SESSION_DIR = reports;
+  try {
+    const report = await reporter({ ...launch, agentDir: reports }, session);
+    const running = join(reports, "state", `${process.pid}.json`);
+    const written = () => JSON.parse(readFileSync(join(reports, "report.json"), "utf8"));
+    for (const exit of ["crashed", "ended"] as const) {
+      report("busy");
+      assert.equal(written().ended, false);
+      assert.ok(existsSync(running));
+      report("idle", false, exit);
+      assert.equal(written().ended, exit === "ended", "only a normal end counts as ended, so Passe can resume a crash");
+      assert.equal(written().harnessId, session.id);
+      assert.ok(!existsSync(running));
+    }
+  } finally {
+    for (const [name, value] of [["PASSE_STATE_DIR", before.state], ["PASSE_SESSION_DIR", before.session]] as const) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+}
 
 if (process.env.PASSE_CODEX_CONTRACT) {
   const home = mkdtempSync(join(tmpdir(), "codex-home-"));
