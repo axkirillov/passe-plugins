@@ -4,8 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { mock } from "node:test";
-import { updates } from "./batch.ts";
-import { activity } from "./index.ts";
 
 type Card = { id: string; state: string; title: string; detail?: string; action?: string; gone?: true };
 
@@ -57,13 +55,15 @@ const current = repository("current", "same", "same");
 const outdated = repository("outdated", "old", "new");
 const posts: Card[] = [];
 const passe = { taskHome: home, post(card: Card) { posts.push(card); } };
+mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: start });
+const { updates } = await import("./batch.ts");
+const { activity } = await import("./index.ts");
 let checks = 0;
 updates.extend("Check counter", async () => { checks++; return { jobs: [], problems: [] }; });
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 try {
   process.env.PATH = bin + delimiter + originalPath;
-  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: start });
 
   activity.onReady(passe);
   await updates.check(passe);
