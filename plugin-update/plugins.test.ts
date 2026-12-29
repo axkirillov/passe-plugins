@@ -205,16 +205,14 @@ for (const [failure, cooldown] of [
     if (throttled) throw failure;
     return build;
   }, undefined, async () => assert.fail("no retry while throttled"), () => time);
-  const resume = new Date(start + cooldown).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const waiting = ["owner/another", "owner/plugin-update"].map(repo => repo + " (GitHub rate limit reached, checking again at " + resume + ")");
   const first = await github(recovery);
   assert.deepEqual(requests, ["owner/another"]);
-  assert.deepEqual(first, { jobs: [], problems: waiting, retryAt: start + cooldown });
+  assert.deepEqual(first, { jobs: [], problems: [], retryAt: start + cooldown });
   time = start + cooldown - 1;
   throttled = false;
   const during = await github(recovery);
   assert.deepEqual(requests, ["owner/another"]);
-  assert.deepEqual(during.problems, waiting);
+  assert.deepEqual(during, first);
   time = start + cooldown;
   const after = await github(recovery);
   assert.deepEqual(requests, ["owner/another", "owner/another", "owner/plugin-update"]);
@@ -223,17 +221,26 @@ for (const [failure, cooldown] of [
   assert.deepEqual(after.jobs.flatMap(job => job.labels), ["plugin-update build-1111111"]);
 }
 
+const partial = checker(async project => {
+  if (project === "owner/another") throw { stderr: "HTTP 401" };
+  throw { stderr: "HTTP 429" };
+}, undefined, undefined, () => start);
+assert.deepEqual(await partial(recovery), {
+  jobs: [], problems: ["owner/another (gh sign-in required)"], retryAt: start + 60_000,
+});
+
 const warnings: any[] = [];
-let limited = true;
+let checks = 0;
 const healing = batch();
-healing.extend("Plugins", async () => limited
-  ? { jobs: [], problems: ["owner/another (GitHub rate limit reached)"], retryAt: Date.now() - 1000 }
-  : { jobs: [], problems: [] });
+healing.extend("Plugins", async () => ++checks === 1
+  ? { jobs: [], problems: [], retryAt: Date.now() - 1000 }
+  : { jobs: [], problems: ["owner/another (GitHub access denied)"] });
 await healing.check({ taskHome: home, post: card => warnings.push(card) });
+assert.deepEqual(warnings, []);
+for (let tries = 0; !warnings.length && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 20));
+assert.equal(checks, 2);
 assert.equal(warnings[0].title, "Update check failed");
-limited = false;
-for (let tries = 0; warnings.length < 2 && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 20));
-assert.deepEqual(warnings.slice(1), [{ id: warnings[0].id, state: "offer", title: "", gone: true }]);
+assert.equal(warnings[0].detail, "Could not check owner/another (GitHub access denied)");
 
 const calls: string[] = [];
 const cards: any[] = [];

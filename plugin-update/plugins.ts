@@ -68,14 +68,14 @@ export function throttledUntil(output: string, stderr: string, now: number) {
   return until === undefined ? undefined : Math.min(Math.max(until, now + 1000), now + 3_600_000);
 }
 
-function lookupFailure(error: unknown, now: number): { reason: string; retry?: true; until?: number } {
+function lookupFailure(error: unknown, now: number): { reason: string; retry?: true } | { until: number } {
   if (error instanceof InvalidBuild) return { reason: error.message };
   if (error instanceof SyntaxError) return { reason: "invalid GitHub response" };
   const { code, killed, stderr = "", stdout = "" } = (error ?? {}) as { code?: string; killed?: boolean; stderr?: string; stdout?: string };
   if (code === "ENOENT") return { reason: "gh not found" };
   if (killed) return { reason: "GitHub request timed out", retry: true };
   const until = throttledUntil(String(stdout), String(stderr), now);
-  if (until) return { reason: "GitHub rate limit reached", until };
+  if (until) return { until };
   if (/HTTP 401|gh auth login/i.test(stderr)) return { reason: "gh sign-in required" };
   if (/HTTP 403/i.test(stderr)) return { reason: "GitHub access denied" };
   if (/HTTP 404/i.test(stderr)) return { reason: "release or tree unavailable" };
@@ -254,13 +254,8 @@ async function install(root: string, repo: string, build: Build, changes: Change
   }
 }
 
-function clock(time: number) {
-  return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
 export function checker(lookup = published, apply = install, waitToRetry = () => delay(10_000), now = Date.now, api = github) {
   let pausedUntil = 0;
-  const paused = () => "GitHub rate limit reached, checking again at " + clock(pausedUntil);
   return async function plugins(home: string, passe?: Passe): Promise<Plan> {
     const fits = passe?.settingsProblems?.bind(passe);
     const root = join(home, "plugins");
@@ -269,10 +264,7 @@ export function checker(lookup = published, apply = install, waitToRetry = () =>
     let pending = false;
     const retries = new Map<string, Plugin[]>();
     async function check(repo: string, group: Plugin[], canRetry: boolean) {
-      if (now() < pausedUntil) {
-        problems.push(repo + " (" + paused() + ")");
-        return;
-      }
+      if (now() < pausedUntil) return;
       let build: Build | undefined;
       try {
         build = await lookup(repo, api);
@@ -283,14 +275,13 @@ export function checker(lookup = published, apply = install, waitToRetry = () =>
           group = group.filter(plugin => !waiting.includes(plugin));
         }
       } catch (error) {
-        const { reason, retry, until } = lookupFailure(error, now());
-        if (until) {
-          pausedUntil = Math.max(pausedUntil, until);
-          problems.push(repo + " (" + paused() + ")");
-        } else if (canRetry && retry) {
+        const failure = lookupFailure(error, now());
+        if ("until" in failure) {
+          pausedUntil = failure.until;
+        } else if (canRetry && failure.retry) {
           retries.set(repo, group);
           return;
-        } else problems.push(repo + " (" + reason + ")");
+        } else problems.push(repo + " (" + failure.reason + ")");
         if (!build) return;
       }
       const changes: Change[] = [];
