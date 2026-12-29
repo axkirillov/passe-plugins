@@ -89,6 +89,7 @@ export function mount(element: HTMLElement, api: PanelApi): () => void {
     about.append(
       ...merge.prs.map(pr => reference(`#${pr.number}`, pr.url)),
       ...(merge.ticket ? [reference(merge.ticket.key, merge.ticket.url)] : []),
+      ...(merge.after?.length ? [make("span", "warning", "after"), ...merge.after.map(dep => reference(dep.name, dep.url))] : []),
       make("span", "age", ageOf(Date.now() - merge.at)),
     );
     row.append(title, about);

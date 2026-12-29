@@ -3,6 +3,7 @@ import { accessSync, constants, readFileSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { dependenciesOf, recordAfter, waitingFor } from "./after.ts";
 import { linkOf, pullRequests, recordLinks, type Owner } from "./ledger.ts";
 import { serveQueue } from "./queue.ts";
 export { pullRequests };
@@ -48,7 +49,8 @@ export type RunGh = (args: string[], cwd: string) => Promise<string>;
 export type RunShell = (command: string, cwd: string) => Promise<{ code: number; output: string }>;
 export type PrDiff = { label: string; url?: string; patch: string };
 
-export const mergeUsage = "usage: passe pr merge <URL> [--squash|--merge|--rebase] --message <file.md>";
+export const mergeUsage = "usage: passe pr merge <URL> [--squash|--merge|--rebase] [--after <URL>]... --message <file.md>";
+const afterUsage = "usage: passe pr after [--remove] <URL> [<URL that must merge first>]...";
 
 const prLink = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 
@@ -99,12 +101,17 @@ export function commandOf(data: unknown): string | undefined {
   return undefined;
 }
 
-export function parseMergeArgs(args: string[]): { command: string; messageFile: string } {
+export function parseMergeArgs(args: string[]): { command: string; messageFile: string; after: string[] } {
   const rest: string[] = [];
+  const after: string[] = [];
   let messageFile: string | undefined;
   for (let i = 0; i < args.length; i++) {
     const token = args[i]!;
-    if (token === "--message" || token.startsWith("--message=")) {
+    if (token === "--after" || token.startsWith("--after=")) {
+      const value = token === "--after" ? args[++i] : token.slice("--after=".length);
+      if (!value) throw new Error(mergeUsage);
+      after.push(linkOf(value).url);
+    } else if (token === "--message" || token.startsWith("--message=")) {
       const value = token === "--message" ? args[++i] : token.slice("--message=".length);
       if (!value || messageFile !== undefined) throw new Error(mergeUsage);
       messageFile = value;
@@ -113,7 +120,7 @@ export function parseMergeArgs(args: string[]): { command: string; messageFile: 
     }
   }
   if (messageFile === undefined || rest.length !== 1 || !rest[0]!.trim()) throw new Error(mergeUsage);
-  return { command: rest[0]!.trim(), messageFile };
+  return { command: rest[0]!.trim(), messageFile, after };
 }
 
 function isMergePr(pr: unknown): pr is MergePr {
@@ -174,6 +181,16 @@ export async function runMerge(
   return { ok: true, note: `${prNames(after)} merged.${ran.output ? `\n${ran.output}` : ""}` };
 }
 
+export async function readWaiting(cwd: string, home: string, urls: string[], run: RunGh = defaultRunGh): Promise<string | undefined> {
+  const deps = dependenciesOf(home, urls);
+  if (!deps.length) return undefined;
+  return waitingFor(deps, async (url) => {
+    const state = JSON.parse(await run(["pr", "view", url, "--json", "state"], cwd))?.state;
+    if (typeof state !== "string") throw new Error("GitHub returned no state.");
+    return state;
+  });
+}
+
 export function mergePrUrls(reading: MergeReading, command?: string): string[] {
   if (typeof reading === "object" && reading.ok) return reading.prs.map((pr) => pr.url);
   return command ? prLinks(command) : [];
@@ -230,7 +247,7 @@ export async function readPrDiffs(
 export function mergeFace(
   reading: MergeReading,
   command?: string,
-  options: { diffing?: boolean; trouble?: string; canDiff?: boolean; paused?: boolean } = {},
+  options: { diffing?: boolean; trouble?: string; canDiff?: boolean; paused?: boolean; waiting?: string } = {},
 ): AskCardFace {
   const urls = mergePrUrls(reading, command);
   const diffing = !!options.diffing;
@@ -241,10 +258,16 @@ export function mergeFace(
         ? `Merge PR #${reading.prs[0]!.number}? ${reading.prs[0]!.title}`
         : `Merge ${reading.prs.length} PRs? ${prNames(reading.prs)}`
       : "Merge PR?";
-  const trouble = options.trouble ?? (typeof reading === "object" && !reading.ok ? reading.why : undefined);
+  const trouble = options.trouble ?? (typeof reading === "object" && !reading.ok ? reading.why : options.waiting);
   const cannotMerge = typeof reading === "string" || !reading.ok || diffing;
   const paused = !!options.paused && reading !== "merging";
-  const merge: AskCardButton = { id: "merge", label: reading === "merging" ? "Merging…" : "Merge", tone: "primary", disabled: cannotMerge };
+  const waiting = !!options.waiting && reading !== "merging";
+  const merge: AskCardButton = {
+    id: "merge",
+    label: reading === "merging" ? "Merging…" : waiting ? "Check again" : "Merge",
+    tone: waiting ? "default" : "primary",
+    disabled: cannotMerge,
+  };
   const decisions: AskCardButton[] = paused
     ? [
       merge,
@@ -296,6 +319,7 @@ export function openMergeCard(
       : "reading";
   let diffing = false;
   let trouble: string | undefined;
+  let waiting: string | undefined;
   let disposed = false;
 
   const refresh = () => {
@@ -304,18 +328,30 @@ export function openMergeCard(
 
   const paused = () => !!ctx.queue && !!ctx.paused?.();
 
-  if (command && reading === "reading") {
+  const checkWaiting = async (cwd: string): Promise<string | undefined> => {
+    const urls = mergePrUrls(reading, command);
+    return urls.length ? readWaiting(cwd, ctx.taskHome, urls, runGh) : undefined;
+  };
+
+  if (command) {
     void (async () => {
       const session = await ctx.session();
-      const next: Guarded = session ? await guardPrs(session.cwd, command, runGh) : { ok: false, why: "That session is gone." };
-      if (disposed || reading === "merging") return;
-      reading = next;
+      if (reading === "reading") {
+        const next: Guarded = session ? await guardPrs(session.cwd, command, runGh) : { ok: false, why: "That session is gone." };
+        if (disposed || reading === "merging") return;
+        reading = next;
+        refresh();
+      }
+      if (!session) return;
+      const next = await checkWaiting(session.cwd).catch((e) => `The pull requests to merge first could not be checked: ${e instanceof Error ? e.message : String(e)}`);
+      if (disposed || reading === "merging" || next === waiting) return;
+      waiting = next;
       refresh();
     })();
   }
 
   return {
-    face: () => mergeFace(reading, command, { diffing, trouble, canDiff: !!ctx.reviewDiff, paused: paused() }),
+    face: () => mergeFace(reading, command, { diffing, trouble, canDiff: !!ctx.reviewDiff, paused: paused(), waiting }),
     dispose() {
       disposed = true;
     },
@@ -378,6 +414,18 @@ export function openMergeCard(
           refresh();
           return { ok: false, why: "That session is gone." };
         }
+        const wasWaiting = waiting;
+        try {
+          waiting = await checkWaiting(session.cwd);
+        } catch (e) {
+          waiting = `The pull requests to merge first could not be checked: ${e instanceof Error ? e.message : String(e)}`;
+        }
+        if (waiting || wasWaiting) {
+          trouble = undefined;
+          refresh();
+          return waiting ? { ok: false, why: waiting } : { ok: true };
+        }
+        if (typeof reading === "string" || !reading.ok) return { ok: false, why: "There is no PR to merge." };
         const prs = reading.prs;
         reading = "merging";
         trouble = undefined;
@@ -411,13 +459,14 @@ export const mergeCli = {
       console.log(mergeUsage);
       return 0;
     }
-    const { command, messageFile } = parseMergeArgs(args);
+    const { command, messageFile, after } = parseMergeArgs(args);
     const message = readFileSync(resolve(messageFile), "utf8");
     if (!message.trim()) throw new Error(`${messageFile} is empty; say what the PR changes and why it is ready to merge.`);
     const owner = passe.caller();
     const { cwd, machine } = owner;
     const guarded = await guardPrs(cwd, command, runGh, machine);
     if (!guarded.ok) throw new Error(guarded.why);
+    if (after.length) for (const pr of guarded.prs) recordAfter(passe.taskHome, "add", pr.url, after);
     recordLinks(passe.taskHome, owner, "attach", guarded.prs.map(pr => pr.url));
     return passe.ask({
       kind: "merge",
@@ -439,6 +488,9 @@ passe pr api <arguments>             Run a PR-related GitHub API request
 passe pr attach <URL>...             Link existing PRs to this task
 passe pr detach <URL>...             Remove links without closing PRs
 passe pr links                       Print this task's PR URLs
+passe pr after <URL> <URL>...        Keep the first PR's merge card waiting until the others merge
+passe pr after <URL>                 Print the PRs that must merge before this one
+passe pr after --remove <URL> <URL>... Stop waiting for those PRs
 ${mergeUsage}`;
 
 type Invocation = { cwd: string; argv: string[] };
@@ -454,6 +506,18 @@ const execute: Execute = ({ cwd, argv: [bin, ...args] }, capture) => new Promise
   child.once("error", reject);
   child.once("close", code => resolve({ code: code ?? 1, stdout }));
 });
+
+function afterCli(args: string[], home: string): number {
+  const remove = args[0] === "--remove";
+  const [url, ...afters] = remove ? args.slice(1) : args;
+  if (!url || (remove && !afters.length) || [url, ...afters].some(arg => arg.startsWith("-"))) throw new Error(afterUsage);
+  if (!afters.length) {
+    for (const dep of dependenciesOf(home, [linkOf(url).url])) console.log(dep.url);
+    return 0;
+  }
+  recordAfter(home, remove ? "remove" : "add", url, afters);
+  return 0;
+}
 
 export const prCli = {
   name: "pr",
@@ -471,6 +535,7 @@ export const prCli = {
       const method = flags[0] && ["--squash", "--merge", "--rebase"].includes(flags[0]) ? " " + flags.shift() : "";
       return mergeCli.run(["gh pr merge " + linkOf(url).url + method, ...flags], passe);
     }
+    if (operation === "after") return afterCli(rest, passe.taskHome);
     if (!/^[a-z][a-z-]*$/.test(operation)) throw new Error(usage);
     const owner = passe.caller();
     if (operation === "links") {

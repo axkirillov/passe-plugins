@@ -52,8 +52,13 @@ assert.equal(commandOf({ command: " gh pr merge 7 " }), "gh pr merge 7");
 assert.equal(commandOf(" gh pr merge 7 "), "gh pr merge 7");
 assert.equal(commandOf({}), undefined);
 
-assert.deepEqual(parseMergeArgs(["gh pr merge 7 --squash", "--message", "note.md"]), { command: "gh pr merge 7 --squash", messageFile: "note.md" });
-assert.deepEqual(parseMergeArgs(["--message=note.md", "gh pr merge 7"]), { command: "gh pr merge 7", messageFile: "note.md" });
+assert.deepEqual(parseMergeArgs(["gh pr merge 7 --squash", "--message", "note.md"]), { command: "gh pr merge 7 --squash", messageFile: "note.md", after: [] });
+assert.deepEqual(parseMergeArgs(["--message=note.md", "gh pr merge 7"]), { command: "gh pr merge 7", messageFile: "note.md", after: [] });
+assert.deepEqual(
+  parseMergeArgs(["gh pr merge 7", "--after", "https://github.com/o/api/pull/3/", "--after=https://github.com/o/r/pull/4", "--message", "note.md"]).after,
+  ["https://github.com/o/api/pull/3", "https://github.com/o/r/pull/4"],
+);
+assert.throws(() => parseMergeArgs(["gh pr merge 7", "--after", "--message", "note.md"]), /full PR URL/);
 assert.throws(() => parseMergeArgs(["gh pr merge 7"]), /usage: passe pr merge/);
 assert.throws(() => parseMergeArgs(["--message", "note.md"]), /usage: passe pr merge/);
 

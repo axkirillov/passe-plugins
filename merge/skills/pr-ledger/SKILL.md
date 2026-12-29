@@ -21,6 +21,18 @@ passe pr merge https://github.com/owner/repo/pull/7 --squash --message <file.md>
 
 Do not push to the PR while the merge card is open; any new commit invalidates the merge.
 
+## Pull requests that must merge first
+
+When a PR must not merge before other PRs (in any repository), name them with `--after`, once per PR:
+
+```sh
+passe pr merge https://github.com/owner/api/pull/9 --squash --after https://github.com/owner/backend/pull/7 --message <file.md>
+```
+
+To add them to a PR whose merge card is already open or queued, run `passe pr after <URL> <URL that must merge first>...`. Print them with `passe pr after <URL>`, and remove one with `passe pr after --remove <URL> <URL>...`. Name only dependencies you know about; the card does not read PR descriptions.
+
+The card shows what it waits for, and its Merge button reads Check again until GitHub shows every one merged. It never merges on its own.
+
 ## Card behavior and outcomes
 
 - Passe records the head commit of every linked PR when the card opens and verifies before running `⌘M` that no new commits arrived.

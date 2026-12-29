@@ -1,5 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, unwatchFile, watchFile } from "node:fs";
 import { join } from "node:path";
+
+import { afterFile, dependenciesOf, dependencyName } from "./after.ts";
 
 export type WaitingAsk = { file: string; sessionId: string; at: number; hidden: boolean; data?: unknown };
 export type WaitingAsks = { paused?: boolean; asks: WaitingAsk[] };
@@ -13,7 +15,8 @@ export type PanelServeApi = {
   };
 };
 export type QueuedPr = { number: number; url: string };
-export type QueuedMerge = { file: string; at: number; repo: string; title: string; prs: QueuedPr[]; ticket?: { key: string; url?: string } };
+export type QueuedAfter = { name: string; url: string };
+export type QueuedMerge = { file: string; at: number; repo: string; title: string; prs: QueuedPr[]; ticket?: { key: string; url?: string }; after?: QueuedAfter[] };
 export type MergeQueue = { paused?: boolean; merges: QueuedMerge[] };
 
 const ticketKey = /\b[A-Z][A-Z0-9]+-\d+\b/;
@@ -38,13 +41,17 @@ export function plainTitle(title: string): string {
   return words ? words[0]!.toUpperCase() + words.slice(1) : title;
 }
 
-export function queuedMerge(ask: WaitingAsk, site?: string): QueuedMerge {
+export function queuedMerge(ask: WaitingAsk, site?: string, taskHome?: string): QueuedMerge {
   const data = (ask.data ?? {}) as { command?: unknown; prs?: unknown };
   const command = typeof data.command === "string" ? data.command : "";
   const known = Array.isArray(data.prs) ? data.prs.filter(pr => typeof pr?.url === "string") : [];
   const links = [...(known.length ? known.map(pr => pr.url).join(" ") : command).matchAll(pullUrl)];
   const said = known.map(pr => pr.title).filter((title): title is string => typeof title === "string" && !!title);
   const key = ticketKey.exec(said.join(" "))?.[0];
+  let after: QueuedAfter[] = [];
+  try {
+    after = taskHome ? dependenciesOf(taskHome, links.map(([url]) => url)).map(dep => ({ name: dependencyName(dep), url: dep.url })) : [];
+  } catch {}
   return {
     file: ask.file,
     at: ask.at,
@@ -52,16 +59,23 @@ export function queuedMerge(ask: WaitingAsk, site?: string): QueuedMerge {
     title: said.map(plainTitle).join(" + ") || command || "Merge request",
     prs: links.map(([url, , number]) => ({ number: Number(number), url })),
     ...(key && { ticket: { key, ...(site && { url: `https://${site}/browse/${key}` }) } }),
+    ...(after.length && { after }),
   };
 }
 
 export function serveQueue({ taskHome, send, asks }: PanelServeApi) {
   let queue: MergeQueue = { merges: [] };
-  const stop = asks?.watch("merge", ({ paused, asks: waiting }) => {
+  let last: WaitingAsks | undefined;
+  const show = (waiting: WaitingAsks) => {
+    last = waiting;
     const site = jiraSite(taskHome);
-    queue = { ...(paused && { paused }), merges: waiting.map(ask => queuedMerge(ask, site)) };
+    queue = { ...(waiting.paused && { paused: waiting.paused }), merges: waiting.asks.map(ask => queuedMerge(ask, site, taskHome)) };
     send(queue);
-  });
+  };
+  const stop = asks?.watch("merge", show);
+  const file = afterFile(taskHome);
+  const reread = () => { if (last) show(last); };
+  if (asks) watchFile(file, { interval: 2000, persistent: false }, reread);
   return {
     receive(message: unknown) {
       if (message === "resume") return asks?.resume?.("merge") ?? { ok: false, why: "This Passe build cannot resume merges." };
@@ -69,6 +83,9 @@ export function serveQueue({ taskHome, send, asks }: PanelServeApi) {
       if (typeof file !== "string") return queue;
       return asks?.open("merge", file) ?? { ok: false, why: "This Passe build cannot open a waiting card." };
     },
-    dispose() { stop?.(); },
+    dispose() {
+      stop?.();
+      unwatchFile(file, reread);
+    },
   };
 }
