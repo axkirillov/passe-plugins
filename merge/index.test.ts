@@ -137,9 +137,9 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   assert.equal(ready.heading, "Merge 2 PRs? #7, #8");
   assert.equal(ready.subtitleKind, "command");
   assert.equal(ready.subtitle, `gh pr merge ${pr7.url} ${pr8.url}`);
-  assert.equal(ready.pauseKind?.label, "Pause merge reviews");
-  assert.equal(mergeFace("merging", "gh pr merge 7").pauseKind, undefined);
-  assert.equal(mergeFace("reading", "gh pr merge 7", { diffing: true }).pauseKind, undefined);
+  assert.equal(ready.queueKind?.label, "Turn on merge queue");
+  assert.equal(mergeFace("merging", "gh pr merge 7").queueKind, undefined);
+  assert.equal(mergeFace("reading", "gh pr merge 7", { diffing: true }).queueKind, undefined);
   assert.equal(ready.buttons.find((b) => b.id === "open")?.label, "Open PRs");
   assert.equal(ready.buttons.find((b) => b.id === "merge")?.disabled, false);
   assert.deepEqual(mergeFace("reading", undefined, { canDiff: false }).buttons.map((b) => b.id), ["merge", "not-yet", "open"], "no diff button without a diff review plugin");
@@ -260,18 +260,18 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
 
 {
   const command = `gh pr merge ${pr7.url} --squash`;
-  let isPaused = true;
+  let isQueueing = true;
   let queued = 0;
   let completedRun: (() => Promise<AskCardRunResult>) | undefined;
-  const pausedCtx: AskCardContext = {
+  const queueingCtx: AskCardContext = {
     sessionId: "sid-1",
     file: "/tmp/merge-ask.md",
     data: { command, prs: [pr7] },
     taskHome: "/tmp/.task",
     session: async () => ({ sessionId: "sid-1", cwd: "/repo", worktree: "repo" }),
     update: () => {},
-    decline: async () => assert.fail("a paused card is not declined"),
-    paused: () => isPaused,
+    decline: async () => assert.fail("a queued card is not declined"),
+    queueing: () => isQueueing,
     queue: async () => { queued++; return { ok: true }; },
     complete: async (run) => { completedRun = run; return { ok: true }; },
     openUrl: () => {},
@@ -279,24 +279,24 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   };
   let views = 0;
   const runGh: RunGh = async () => JSON.stringify(++views > 1 ? { ...pr7, state: "MERGED" } : pr7);
-  const paused = openMergeCard(pausedCtx, { runGh, runShell: async () => ({ code: 0, output: "" }) });
-  const face = paused.face();
+  const queuedCard = openMergeCard(queueingCtx, { runGh, runShell: async () => ({ code: 0, output: "" }) });
+  const face = queuedCard.face();
   assert.equal(face.heading, "Merge PR #7? Add diff button");
   assert.deepEqual(face.buttons.map((b) => [b.id, b.label]), [["merge", "Merge"], ["queue", "Keep in queue"], ["open", "Open PR"]]);
-  assert.equal(face.pauseKind, undefined);
-  assert.deepEqual(await paused.press("queue"), { ok: true });
+  assert.equal(face.queueKind, undefined);
+  assert.deepEqual(await queuedCard.press("queue"), { ok: true });
   assert.equal(queued, 1);
   assert.equal(completedRun, undefined, "keeping a card in the queue does not merge it");
-  assert.deepEqual(await paused.press("merge"), { ok: true });
+  assert.deepEqual(await queuedCard.press("merge"), { ok: true });
   assert.deepEqual(await completedRun!(), { ok: true, note: "#7 merged." });
-  paused.dispose?.();
+  queuedCard.dispose?.();
 
-  const resuming = openMergeCard(pausedCtx, { runGh: async () => JSON.stringify(pr7) });
-  isPaused = false;
-  assert.deepEqual(resuming.face().buttons.map((b) => b.id), ["merge", "not-yet", "open"]);
-  resuming.dispose?.();
+  const queueOff = openMergeCard(queueingCtx, { runGh: async () => JSON.stringify(pr7) });
+  isQueueing = false;
+  assert.deepEqual(queueOff.face().buttons.map((b) => b.id), ["merge", "not-yet", "open"]);
+  queueOff.dispose?.();
 
-  const { paused: _paused, queue: _queue, ...olderPasse } = pausedCtx;
+  const { queueing: _queueing, queue: _queue, ...olderPasse } = queueingCtx;
   assert.deepEqual(openMergeCard(olderPasse).face().buttons.map((b) => b.id), ["merge", "not-yet", "open"]);
 }
 

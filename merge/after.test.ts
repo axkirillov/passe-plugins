@@ -42,7 +42,7 @@ try {
   const queued = queuedMerge({ file: "f", sessionId: "s", at: 1, hidden: true, data: { command: `gh pr merge ${search}`, prs: [pr(search)] } }, undefined, home);
   assert.deepEqual(queued.after, [{ name: "backend #4171", url: base }]);
   assert.equal(queuedMerge({ file: "f", sessionId: "s", at: 1, hidden: true, data: { prs: [pr(security)] } }, undefined, home).after, undefined);
-  console.log("ok   the merges tab names what a merge waits for");
+  console.log("ok   the merge queue tab names what a merge waits for");
 
   let baseState = "OPEN";
   let ran: (() => Promise<AskCardRunResult>) | undefined;
