@@ -25,6 +25,7 @@ export type HandledErrors = {
 };
 export type PluginActivityApi = {
   taskHome: string;
+  linksErrors?: true;
   post(update: ActivityUpdate): void;
 };
 
@@ -123,13 +124,14 @@ export function ledgerItem(entry: LedgerEntry): ActivityUpdate {
 
 export const activity = {
   onReady(passe: PluginActivityApi): void {
+    if (passe.linksErrors) return;
     for (const entry of readLedger(ledgerFile(passe.taskHome))) passe.post(ledgerItem(entry));
   },
 
   onStop(): void {},
 
   onPost(update: ActivityUpdate, passe: PluginActivityApi): ActivityUpdate | null | undefined {
-    if (update.state !== "attention" || !update.error || update.gone) return undefined;
+    if (passe.linksErrors || update.state !== "attention" || !update.error || update.gone) return undefined;
     const matched = cameBack(update.error, ledgerFile(passe.taskHome));
     if (!matched) return undefined;
     passe.post({ id: update.id, state: "attention", title: "", gone: true });
@@ -145,6 +147,7 @@ export const activity = {
   },
 
   onErrorHandled(event: HandledErrors, passe: PluginActivityApi): void {
+    if (passe.linksErrors) return;
     const errors = event.reports
       .filter((report): report is ErrorReport & { error: string } => typeof report.error === "string" && report.error.length > 0)
       .map((report) => ({ error: report.error, title: report.title }));
