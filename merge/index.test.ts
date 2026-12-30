@@ -18,6 +18,7 @@ import {
   prLinks,
   readPrDiffs,
   runMerge,
+  type AskCardActivity,
   type AskCardContext,
   type DiffReviewResult,
   type AskCardRunResult,
@@ -164,6 +165,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
   const replies: string[] = [];
   let declined = 0;
   let completedRun: (() => Promise<AskCardRunResult>) | undefined;
+  let completedActivity: AskCardActivity | undefined;
   let relayOutcome: DiffReviewResult = { edited: false };
 
   const ctx: AskCardContext = {
@@ -177,8 +179,9 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
       declined++;
       return { ok: true };
     },
-    complete: async (run) => {
+    complete: async (run, activity) => {
       completedRun = run;
+      completedActivity = activity;
       return { ok: true };
     },
     openUrl: (url) => openedUrls.push(url),
@@ -243,6 +246,7 @@ assert.ok(emptyFormatted.includes("_No diff returned._"));
 
   assert.deepEqual(await card.press("merge"), { ok: true });
   assert.ok(completedRun);
+  assert.equal(completedActivity?.quiet, true);
   const firstRun = completedRun!;
   completedRun = undefined;
   const openGh: RunGh = async () => JSON.stringify(pr7);

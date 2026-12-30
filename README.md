@@ -231,7 +231,7 @@ Use `passe pr` for GitHub PR operations. For example, `passe pr create --fill` r
   The card uses the titles and head commits from that lookup.
 - **Merge** (`⌘M`) closes the card, verifies no new commits arrived, runs the merge command in the
   session's worktree under Activity, verifies GitHub merged every PR, and returns the result to the
-  waiting `passe pr merge` call.
+  waiting `passe pr merge` call. Activity drops the item once the merge succeeds.
 - **Not yet** (`⌘Y`) sends the card document back with any inline edits, or `the user replied with "not yet"`.
 - Every new request opens its card. **Queue** (`⌘U`) moves that card to the **merge queue** tab for later. It stays
   there across restarts until you open it. This needs a Passe build that can queue a single card.
