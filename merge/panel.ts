@@ -11,6 +11,9 @@ type PanelApi = {
 
 const css = `
 .merge-queue { padding-top: 10px; }
+.merge-queue-repos { padding: 0 var(--gutter) 6px; }
+.merge-queue-repos button { overflow-wrap: anywhere; }
+.merge-queue-repos .n { margin-left: 4px; font-weight: 400; }
 .merge-queue .trouble { margin: 0 var(--gutter) 8px; }
 .merge-queue .what { display: block; width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
 .merge-queue-about { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 11px; }
@@ -30,6 +33,19 @@ export function byRepo(merges: QueuedMerge[]): [string, QueuedMerge[]][] {
   return [...groups];
 }
 
+export function pickRepo(picked: ReadonlySet<string>, repo: string, add: boolean): Set<string> {
+  if (!add) return picked.size === 1 && picked.has(repo) ? new Set() : new Set([repo]);
+  const next = new Set(picked);
+  if (!next.delete(repo)) next.add(repo);
+  return next;
+}
+
+export function stillWaiting(picked: ReadonlySet<string>, merges: QueuedMerge[]): Set<string> {
+  return new Set(merges.map(merge => merge.repo).filter(repo => picked.has(repo)));
+}
+
+export const shownMerges = (merges: QueuedMerge[], picked: ReadonlySet<string>) => picked.size ? merges.filter(merge => picked.has(merge.repo)) : merges;
+
 export const hidesTab = (queue: MergeQueue) => !queue.merges.length;
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = ""): HTMLElementTagNameMap[K] {
@@ -47,7 +63,11 @@ export function mount(element: HTMLElement, api: PanelApi): () => void {
   trouble.setAttribute("role", "alert");
   trouble.toggleAttribute("data-hidden", true);
   const list = make("div", "merge-queue-list");
-  element.replaceChildren(trouble, list);
+  const repos = make("div", "merge-queue-repos tabs");
+  repos.setAttribute("role", "group");
+  repos.setAttribute("aria-label", "Repositories");
+  element.replaceChildren(repos, trouble, list);
+  let picked = new Set<string>();
   let queue: MergeQueue = { merges: [] };
 
   function say(why: string) {
@@ -89,10 +109,36 @@ export function mount(element: HTMLElement, api: PanelApi): () => void {
     return row;
   }
 
+  function repoButton(name: string, count: number, pressed: boolean, choose: (add: boolean) => Set<string>): HTMLElement {
+    const button = make("button", "", name);
+    button.type = "button";
+    button.dataset.repo = name;
+    button.setAttribute("aria-pressed", String(pressed));
+    button.append(make("span", "n", String(count)));
+    button.addEventListener("click", event => {
+      picked = choose(event.shiftKey);
+      draw();
+    });
+    return button;
+  }
+
+  function drawRepos() {
+    const groups = byRepo(queue.merges).sort(([a], [b]) => a.localeCompare(b));
+    const focused = repos.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.repo : undefined;
+    repos.toggleAttribute("data-hidden", groups.length < 2);
+    repos.replaceChildren(
+      repoButton("all", queue.merges.length, !picked.size, () => new Set()),
+      ...groups.map(([repo, merges]) => repoButton(repo, merges.length, picked.has(repo), add => pickRepo(picked, repo, add))),
+    );
+    if (focused !== undefined) [...repos.querySelectorAll("button")].find(button => button.dataset.repo === focused)?.focus();
+  }
+
   function draw() {
+    picked = stillWaiting(picked, queue.merges);
+    drawRepos();
     api.count(queue.merges.length);
     api.hide(hidesTab(queue));
-    list.replaceChildren(...byRepo(queue.merges).flatMap(([repo, merges]) => {
+    list.replaceChildren(...byRepo(shownMerges(queue.merges, picked)).flatMap(([repo, merges]) => {
       const heading = make("div", "group", repo);
       heading.append(make("span", "n", String(merges.length)));
       return [heading, ...merges.map(rowOf)];

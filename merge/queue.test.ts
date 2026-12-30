@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { panel } from "./index.ts";
-import { ageOf, byRepo, hidesTab } from "./panel.ts";
+import { ageOf, byRepo, hidesTab, pickRepo, shownMerges, stillWaiting } from "./panel.ts";
 import { plainTitle, queuedMerge, serveQueue, type WaitingAsks } from "./queue.ts";
 
 assert.equal(plainTitle("AB-7 Close registered work"), "Close registered work");
@@ -39,6 +39,17 @@ const at = (repo: string, when: number) => ({ file: `${repo}${when}`, at: when, 
 assert.deepEqual(byRepo([at("b", 3), at("a", 2), at("b", 1)]).map(([repo, merges]) => [repo, merges.map(merge => merge.at)]), [["b", [1, 3]], ["a", [2]]]);
 assert.deepEqual([ageOf(5 * 60_000), ageOf(3 * 3_600_000), ageOf(50 * 3_600_000)], ["5m", "3h", "2d"]);
 console.log("ok   merges are grouped by repository, oldest first");
+
+const waiting = [at("b", 3), at("a", 2), at("c", 1)];
+assert.deepEqual(shownMerges(waiting, new Set()), waiting);
+assert.deepEqual(shownMerges(waiting, new Set(["a", "c"])).map(merge => merge.repo), ["a", "c"]);
+assert.deepEqual([...pickRepo(new Set(["a", "c"]), "b", false)], ["b"]);
+assert.deepEqual([...pickRepo(new Set(["a", "c"]), "a", false)], ["a"]);
+assert.deepEqual([...pickRepo(new Set(["a"]), "a", false)], []);
+assert.deepEqual([...pickRepo(new Set(["a"]), "b", true)], ["a", "b"]);
+assert.deepEqual([...pickRepo(new Set(["a", "b"]), "a", true)], ["b"]);
+assert.deepEqual([...stillWaiting(new Set(["a", "gone"]), waiting)], ["a"]);
+console.log("ok   the repository filter narrows the queue and forgets repositories with nothing waiting");
 
 const taskHome = mkdtempSync(join(tmpdir(), "merge-queue-"));
 try {

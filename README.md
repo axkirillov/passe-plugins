@@ -274,7 +274,9 @@ Use `passe pr` for GitHub PR operations. For example, `passe pr create --fill` r
   there across restarts until you open it. This needs a Passe build that can queue a single card.
 - The **merge queue** tab in the left column lists every waiting request by repository, oldest first. Click a title to
   open that card, then merge it or choose **Queue** to put it back. Click a PR number or ticket to open it in the
-  browser. The tab hides when nothing waits.
+  browser. When more than one repository waits, buttons above the list filter it: click a repository to see only
+  its merges, Shift-click to add or remove another, and click **all** or the only selected repository to see
+  everything. The number on the tab always counts the whole queue. The tab hides when nothing waits.
 - **Diff** (`⌘D`) runs `gh pr diff` and hands the patch to the installed diff review plugin
   (`passe plugin install axkirillov/passe/plugins/diff-review` does it with relay). Editing and
   accepting the diff closes the merge card and sends the diff edits back to `passe pr merge`; accepting
