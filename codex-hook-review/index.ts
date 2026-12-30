@@ -43,14 +43,20 @@ function watchRequests(passe: Passe, target: Target, publish: (offer: Offer) => 
   return () => unwatchFile(file);
 }
 
-async function check(target: Target) {
-  const status = await run(target, ["node", join(directory, "../provider/check-hook.ts")], 45_000);
+export async function check(target: Target, execute = run) {
+  let status: string;
+  try {
+    status = await execute(target, ["node", join(directory, "../provider/check-hook.ts")], 45_000);
+  } catch (error) {
+    const { checkFailure } = await import("../provider/before-worktree.ts");
+    throw new Notice(`Could not check the Codex hook: ${checkFailure(error).replace(/[.\s]+$/, "")}.`);
+  }
   if (status === "trusted") return;
   if (status !== "review") throw new Notice("Could not read the Codex hook status.");
   return review(target);
 }
 
-export function hookMonitor(list = targets, inspect = check) {
+export function hookMonitor(list = targets, inspect: (target: Target) => Promise<Offer | undefined> = target => check(target)) {
   return monitor("Codex hook", list, inspect, 5, watchRequests);
 }
 

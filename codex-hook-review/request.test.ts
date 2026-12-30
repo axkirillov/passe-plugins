@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { harnessPlugin } from "../provider/harness.ts";
 import { type Passe } from "./activity.ts";
-import { hookMonitor } from "./index.ts";
+import { check as checkHook, hookMonitor } from "./index.ts";
 
 const taskHome = mkdtempSync(join(tmpdir(), "hook-review-"));
 const machine = "guest";
@@ -46,4 +46,21 @@ try {
 } finally {
   targets = [];
   await activity.refresh(passe);
+}
+
+for (const [failure, detail] of [
+  [{ stderr: "file:///x/server.ts:18\n\nError: Codex app server stopped (exit code 1). Last error output: Operation not permitted\n    at close (file:///x)\n\nNode.js v24.0.0\n" },
+    "Could not check the Codex hook: Codex app server stopped (exit code 1). Last error output: Operation not permitted."],
+  [Object.assign(new Error("Command failed"), { killed: true }), "Could not check the Codex hook: the check timed out."],
+] as const) {
+  const posted: typeof cards = [];
+  const failing = hookMonitor(async () => [{ name: machine, prefix: [], shared: [] }],
+    target => checkHook(target, async () => { throw failure; }));
+  const recorder = { taskHome: mkdtempSync(join(tmpdir(), "hook-review-")), post: card => posted.push(card) } satisfies Passe;
+  await failing.refresh(recorder);
+  failing.onStop(recorder);
+  const card = posted.find(({ state }) => state === "attention");
+  assert.equal(card?.title, "Codex hook check failed");
+  assert.equal(card?.target, machine);
+  assert.equal(card?.detail, detail);
 }
