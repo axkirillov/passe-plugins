@@ -5,7 +5,7 @@ type Card = {
   title: string; detail?: string; action?: string; gone?: true;
 };
 export type Passe = { taskHome: string; post(card: Card): void; settingsProblems?(dir: string): string[] };
-export type Job = { labels: string[]; apply(): Promise<void> };
+export type Job = { labels: string[]; unverified?: string[]; apply(): Promise<void> };
 export type Plan = { jobs: Job[]; problems: string[]; retryAt?: number };
 type Source = (home: string, passe: Passe) => Promise<Plan>;
 
@@ -45,9 +45,13 @@ export function batch() {
       const jobs = plans.flatMap(plan => plan.jobs);
       const problems = plans.flatMap(plan => plan.problems);
       const labels = jobs.flatMap(job => job.labels);
-      const key = createHash("sha256").update(JSON.stringify([labels, problems])).digest("hex").slice(0, 16);
+      const unverified = jobs.flatMap(job => job.unverified ?? []);
+      const key = createHash("sha256").update(JSON.stringify([labels, problems, unverified])).digest("hex").slice(0, 16);
       const id = "plugin-update:" + key;
-      if (current?.id === id && current.plan.jobs.length === jobs.length) return;
+      if (current?.id === id && current.plan.jobs.length === jobs.length) {
+        current.plan = { jobs, problems };
+        return;
+      }
       if (current) passe.post({ id: current.id, state: "offer", title: "", gone: true });
       current = undefined;
       if (!jobs.length && !problems.length) return;

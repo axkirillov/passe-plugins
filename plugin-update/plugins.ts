@@ -12,7 +12,7 @@ type Entry = { path: string; sha: string; mode: string; type: string };
 type Plugin = { name: string; dir: string; source: string; repo: string; subpath: string };
 type Build = { tag: string; sha: string; files: Entry[] };
 type PushRun = { head_sha: string; status: string; conclusion: string | null };
-type Change = { plugin: Plugin; files: Entry[]; snapshot: string };
+type Change = { plugin: Plugin; files: Entry[]; snapshot: string; verified: boolean };
 type Fits = (dir: string) => string[];
 
 async function run(command: string, args: string[]) {
@@ -166,9 +166,14 @@ export class EditedInPlace extends Error {
   }
 }
 
-export function editedInPlace(dir: string): string[] {
+function recordedHashes(dir: string): Record<string, string> | undefined {
   const { files } = JSON.parse(readFileSync(join(dir, record), "utf8"));
-  if (!files || typeof files !== "object" || Array.isArray(files)) return [];
+  return files && typeof files === "object" && !Array.isArray(files) ? files : undefined;
+}
+
+export function editedInPlace(dir: string): string[] {
+  const files = recordedHashes(dir);
+  if (!files) return [];
   const current = hashes(dir);
   return [...new Set([...Object.keys(files), ...Object.keys(current)])].sort().filter(path => !pythonBytecode(path) && files[path] !== current[path]);
 }
@@ -195,7 +200,7 @@ export function change(plugin: Plugin, build: Build): Change | undefined {
   if (!changed) return undefined;
   const edited = editedInPlace(plugin.dir);
   if (edited.length) throw new EditedInPlace(edited);
-  return { plugin, files, snapshot: state };
+  return { plugin, files, snapshot: state, verified: recordedHashes(plugin.dir) !== undefined };
 }
 
 export function stage(change: Change, source: string, dest: string, build: Build, fits?: Fits) {
@@ -297,6 +302,7 @@ export function checker(lookup = published, apply = install, waitToRetry = () =>
       const target = build;
       jobs.push({
         labels: changes.map(item => item.plugin.name + " " + target.tag),
+        unverified: changes.filter(item => !item.verified).map(item => item.snapshot),
         apply: () => apply(root, repo, target, changes, fits),
       });
     }
