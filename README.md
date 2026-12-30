@@ -115,6 +115,8 @@ Example settings in `~/.passe/plugins/provider/plugin.json` follow.
 }
 ```
 
+Codex work sessions pick up skills from enabled Passe plugins at launch and on resume. There is no need to list those directories in `skills`. Expo skips plugin skills.
+
 The `skills`, `instructions` and `checks` lists optionally name additional skills directories, instruction files and executable Bash checks (`.mjs` runs under Node). Paths may start with `~/`. A check receives a PreToolUse JSON object on stdin. Exit successfully with no output or an explicit allow, or deny with a nonzero exit or a deny decision. These are command checks, not a sandbox. They do not cover every tool path, including input to an already running shell. The provider also rejects direct Bash calls to `security find-generic-password` and `security dump-keychain`. No pi extensions or pi Auto classifier run in Codex.
 
 Set `"mcpServers": ["braze"]` to allow a server named `braze` in Codex work sessions. Configure and authenticate each server in the session machine’s Codex home first. The list defaults to empty. Passe keeps Codex’s own enablement and tool permissions for listed servers and disables every other server. Expo sessions always disable all servers. Use letters, digits, hyphens and single underscores in server names. A trailing underscore would conflict with the tool name separator. Relaunch the session after changing the list.

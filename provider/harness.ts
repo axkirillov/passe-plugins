@@ -9,7 +9,7 @@ type Request = Pick<Launch, "role" | "model" | "effort" | "message" | "interacti
   stateDir: string;
   commands?: readonly string[];
   resume?: string;
-  dirs: { agent: string; relay: string };
+  dirs: { agent: string; relay?: string; extra?: readonly { skillsDir: string }[] };
 };
 
 function legacyPath(key: string, folder: string) {
@@ -42,10 +42,11 @@ export const harnessPlugin = {
     if (model && !new RegExp(this.model.pattern).test(model)) throw new Error("Expected a full OpenAI model spec.");
     if (!model && !(resume && existsSync(resume))) throw new Error("Choose a Codex model first.");
     const { terminal, reviewedWorkspace, instructions, skills, checks } = settings();
+    const pluginSkills = role === "session" ? (dirs.extra ?? []).map(plugin => plugin.skillsDir) : [];
     const request: Launch = {
       plugin: "codex", role, interactive, model, effort, sessionId, message, taskHome, sessionsDir,
       transcript: resume, agentDir: dirs.agent, relay: dirs.relay,
-      selection: { driver: "codex", terminal, reviewedWorkspace, instructions, skills, checks },
+      selection: { driver: "codex", terminal, reviewedWorkspace, instructions, skills: [...pluginSkills, ...skills], checks },
     };
     if (resume && existsSync(resume)) history(request);
     return { argv: ["node", driver, JSON.stringify(request)], env: { PASSE_STATE_DIR: stateDir, ...(role === "expo" && { PASSE_EXPO_COMMANDS: JSON.stringify(commands ?? []) }) } };

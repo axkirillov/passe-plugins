@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { harnessPlugin } from "./harness.ts";
 import { history } from "./history.ts";
+import { settings } from "./session-provider.ts";
 
 const root = mkdtempSync(join(tmpdir(), "codex-harness-"));
+const skillsDir = join(root, "example", "skills");
 const common = {
-  interactive: false, dirs: { agent: root, relay: "" }, taskHome: root,
+  interactive: false, dirs: { agent: root, relay: "", extra: [{ skillsDir }] }, taskHome: root,
   sessionsDir: join(root, "sessions"), stateDir: join(root, "state"), model: "openai-codex/gpt-6.3-astra",
 };
 for (const role of ["session", "expo"] as const) {
@@ -20,11 +22,14 @@ for (const role of ["session", "expo"] as const) {
   assert.equal(request.plugin, "codex");
   assert.equal(request.role, role);
   assert.equal(request.sessionsDir, common.sessionsDir);
+  assert.deepEqual(request.selection.skills, role === "session" ? [skillsDir, ...settings().skills] : settings().skills);
   if (role === "session") {
     const old = history({ ...request, plugin: "provider" });
     old.start("original-thread");
-    const resumed = harnessPlugin.launch({ ...common, role, resume: old.file, model: undefined });
-    assert.equal(history(JSON.parse(resumed.argv[2])).previous, "original-thread");
+    const resumed = harnessPlugin.launch({ ...common, role, resume: old.file, model: undefined, dirs: { agent: root } });
+    const resumedRequest = JSON.parse(resumed.argv[2]);
+    assert.equal(history(resumedRequest).previous, "original-thread");
+    assert.deepEqual(resumedRequest.selection.skills, settings().skills);
     assert.throws(() => history({ ...request, plugin: "other", transcript: old.file }), /Not a resumable/);
   }
 }
