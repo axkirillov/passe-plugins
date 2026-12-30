@@ -11,8 +11,6 @@ type PanelApi = {
 
 const css = `
 .merge-queue { padding-top: 10px; }
-.merge-queue-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 var(--gutter) 8px; }
-.merge-queue-status[hidden] { display: none; }
 .merge-queue .trouble { margin: 0 var(--gutter) 8px; }
 .merge-queue .what { display: block; width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
 .merge-queue-about { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 11px; }
@@ -32,7 +30,7 @@ export function byRepo(merges: QueuedMerge[]): [string, QueuedMerge[]][] {
   return [...groups];
 }
 
-export const hidesTab = (queue: MergeQueue) => !queue.queueing && !queue.merges.length;
+export const hidesTab = (queue: MergeQueue) => !queue.merges.length;
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = ""): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -45,16 +43,11 @@ export function mount(element: HTMLElement, api: PanelApi): () => void {
   api.style(css);
   api.hide(true);
   element.classList.add("merge-queue");
-  const status = make("div", "merge-queue-status");
-  const stopping = make("button", "button", "Turn off");
-  stopping.type = "button";
-  stopping.addEventListener("click", () => void ask("stopQueue", "The merge queue could not be turned off"));
-  status.append(make("span", "warning", "Merge queue is on"), stopping);
   const trouble = make("div", "trouble");
   trouble.setAttribute("role", "alert");
   trouble.toggleAttribute("data-hidden", true);
   const list = make("div", "merge-queue-list");
-  element.replaceChildren(status, trouble, list);
+  element.replaceChildren(trouble, list);
   let queue: MergeQueue = { merges: [] };
 
   function say(why: string) {
@@ -99,7 +92,6 @@ export function mount(element: HTMLElement, api: PanelApi): () => void {
   function draw() {
     api.count(queue.merges.length);
     api.hide(hidesTab(queue));
-    status.hidden = !queue.queueing;
     list.replaceChildren(...byRepo(queue.merges).flatMap(([repo, merges]) => {
       const heading = make("div", "group", repo);
       heading.append(make("span", "n", String(merges.length)));
