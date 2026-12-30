@@ -207,6 +207,35 @@ starts one session with the failures in its task.
 
 The worktree is named `fix-<title>-<MMDD-HHMMSS>`, or `fix-N-failures-<MMDD-HHMMSS>` for several.
 
+### Looking up an earlier repair
+
+`passe fixer recall` matches the error reasons in the calling Fixer task. A shared card title is insufficient.
+An exact phase breaks ties, then newer tasks come first. `passe fixer recall <terms>` searches for every
+term in the first error line or a single line of the status page. Each of up to three earlier Fixer tasks
+gets one result with the request path, a short status excerpt when available, and links to recent Relay
+edits. The lookup runs locally on demand. It builds no index and reads no agent transcripts.
+
+The optional Relay history reader must be installed beside Fixer. Matching uses the recorded worktree and
+conversation interval. Missing history and changes of worktree can leave gaps. Check later replies and the
+current installed build before using a past fix. Past approval belongs to that task alone. For missing sessions,
+check the owning run and any successor in the session journal. Use the existing Resume check for a confirmed exit.
+
+### Proposing a skill change
+
+After the same procedure has worked in two tasks, `passe fixer propose <file.json>` creates the single
+prevention inbox item for human review and leaves the skill untouched. Use these JSON fields.
+
+| Field | Value |
+| --- | --- |
+| `priorTask` | Earlier Fixer task ID |
+| `skill` | Absolute path to the current SKILL.md |
+| `before`, `after` | Unique original passage and proposed replacement |
+| `currentEvidence`, `priorEvidence` | Exact quotes from the two tasks’ log/where-it-stands.md pages |
+| `exception` | Circumstances where following this advice would be wrong |
+
+The command verifies the two quotes and the original passage. The reviewer judges whether the evidence
+supports the change. Keep secrets out of the quotes and diff. One-off findings stay in the log.
+
 ## quiet-activity
 
 Hides routine notices from Activity, in both the live view and **Recent**: the progress of actions on a session, a merge, a Slack post or a login, and the success of actions you started yourself. `quiet-activity/index.ts` lists every hidden title and state. Failures, offers and the results of updates and commands still show. So does *It ended with a problem*, which newer Passe builds post when a session leaves something behind; older builds post that as *Done*, which is hidden.
@@ -234,6 +263,12 @@ Use `passe pr` for GitHub PR operations. For example, `passe pr create --fill` r
 - **Merge** (`⌘M`) closes the card, verifies no new commits arrived, runs the merge command in the
   session's worktree under Activity, verifies GitHub merged every PR, and returns the result to the
   waiting `passe pr merge` call. Activity drops the item once the merge succeeds.
+- For new task-linked merge cards, the plugin writes a **Merge outcome** page in the task log before
+  submitting the command. It records each pull request URL and reviewed head. A handoff can read the
+  page even if the original transcript disappeared. An interrupted or queued merge remains unconfirmed
+  until GitHub reports the reviewed head as merged. Check GitHub before retrying. Each request in a
+  batch has its own result. The page omits command text and output. A failed log write before submission
+  stops the command. Older cards without a task ID still work without this page.
 - **Not yet** (`⌘Y`) sends the card document back with any inline edits, or `the user replied with "not yet"`.
 - Every new request opens its card. **Queue** (`⌘U`) moves that card to the **merge queue** tab for later. It stays
   there across restarts until you open it. This needs a Passe build that can queue a single card.

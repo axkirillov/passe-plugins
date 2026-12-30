@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 
 import { dependenciesOf, recordAfter, waitingFor } from "./after.ts";
 import { linkOf, pullRequests, recordLinks, type Owner } from "./ledger.ts";
+import { confirmed, startMergeLog, type MergeLog } from "./outcome.ts";
 import { serveQueue } from "./queue.ts";
 export { pullRequests };
 
@@ -42,7 +43,7 @@ export type AskCardInstance = {
   dispose?(): void;
 };
 
-export type MergePr = { number: number; url: string; title: string; headRefOid: string; state: string; isDraft: boolean };
+export type MergePr = { number: number; url: string; title: string; headRefOid: string; state: string; isDraft: boolean; mergeCommit?: { oid: string } | null };
 export type Guarded = { ok: true; prs: MergePr[] } | { ok: false; why: string };
 export type MergeReading = "reading" | "merging" | Guarded;
 export type RunGh = (args: string[], cwd: string) => Promise<string>;
@@ -135,7 +136,7 @@ function isMergePr(pr: unknown): pr is MergePr {
 }
 
 export async function readMergePr(cwd: string, run: RunGh = defaultRunGh, target?: string): Promise<MergePr> {
-  const pr = JSON.parse(await run(["pr", "view", ...(target ? [target] : []), "--json", "number,url,title,headRefOid,state,isDraft"], cwd));
+  const pr = JSON.parse(await run(["pr", "view", ...(target ? [target] : []), "--json", "number,url,title,headRefOid,state,isDraft,mergeCommit"], cwd));
   if (!isMergePr(pr)) throw new Error("GitHub returned an invalid pull request.");
   return pr;
 }
@@ -167,18 +168,41 @@ export async function runMerge(
   guarded: MergePr[],
   run: RunGh = defaultRunGh,
   shell: RunShell = defaultRunShell,
+  log?: MergeLog,
 ): Promise<AskCardRunResult> {
   const now = await Promise.all(guarded.map((pr) => readMergePr(cwd, run, pr.url)));
   const moved = now.filter((pr, i) => pr.headRefOid !== guarded[i]!.headRefOid);
   if (moved.length) return { ok: false, why: `${prNames(moved)} got new commits after the merge card opened, so the command did not run. Review them and ask again.` };
+  if (now.some((pr, i) => pr.url.toLowerCase() !== guarded[i]!.url.toLowerCase())) {
+    return { ok: false, why: "GitHub returned a different pull request. The command did not run." };
+  }
+  if (guarded.length && guarded.every((pr, i) => confirmed(pr, now[i]))) {
+    return { ok: true, note: `${prNames(guarded)} already merged at the reviewed head. The command did not run.` };
+  }
   const ready = checkReady(now);
   if (!ready.ok) return ready;
-  const ran = await shell(command, cwd);
-  if (ran.code !== 0) return { ok: false, why: `The merge command exited ${ran.code}: ${ran.output}` };
-  const after = await Promise.all(guarded.map((pr) => readMergePr(cwd, run, pr.url)));
-  const open = after.filter((pr) => pr.state !== "MERGED");
-  if (open.length) return { ok: false, why: `The merge command finished, but GitHub has not merged ${prNames(open)} yet. It may be queued.${ran.output ? `\n${ran.output}` : ""}` };
-  return { ok: true, note: `${prNames(after)} merged.${ran.output ? `\n${ran.output}` : ""}` };
+  let finish: ReturnType<typeof startMergeLog> | undefined;
+  try {
+    if (log) finish = startMergeLog(log, guarded);
+  } catch {
+    return { ok: false, why: "Could not save the merge request to the task log. The command did not run." };
+  }
+  const ran = await shell(command, cwd).catch(() => undefined);
+  const after = await Promise.all(guarded.map(pr => readMergePr(cwd, run, pr.url).catch(() => undefined)));
+  try {
+    finish?.(after);
+  } catch {
+    return { ok: false, why: "The merge result could not be saved. Check GitHub before retrying." };
+  }
+  const unknown = guarded.filter((pr, i) => !confirmed(pr, after[i]));
+  if (unknown.length) {
+    const status = ran?.code ? `The merge command exited ${ran.code}. ` : "";
+    return { ok: false, why: status + `Merge unconfirmed for ${prNames(unknown)}. Check the head and queue on GitHub before retrying.` };
+  }
+  if (ran?.code !== 0) {
+    return { ok: false, why: `GitHub confirms ${prNames(guarded)} merged at the reviewed head. Do not retry the merge. Check the command for other unfinished steps.` };
+  }
+  return { ok: true, note: `${prNames(guarded)} merged.${ran.output ? `\n${ran.output}` : ""}` };
 }
 
 export async function readWaiting(cwd: string, home: string, urls: string[], run: RunGh = defaultRunGh): Promise<string | undefined> {
@@ -419,7 +443,9 @@ export function openMergeCard(
         const completed = await ctx.complete(
           async () => {
             try {
-              return await runMerge(session.cwd, command, prs, runGh, runShell);
+              const taskId = (ctx.data as { taskId?: string } | undefined)?.taskId;
+              const log = taskId ? { home: ctx.taskHome, taskId } : undefined;
+              return await runMerge(session.cwd, command, prs, runGh, runShell, log);
             } catch (e) {
               return { ok: false, why: `Merge did not complete; check GitHub before retrying: ${e instanceof Error ? e.message : String(e)}` };
             }
@@ -457,7 +483,7 @@ export const mergeCli = {
     return passe.ask({
       kind: "merge",
       message,
-      data: { command, prs: guarded.prs },
+      data: { command, prs: guarded.prs, ...(owner.taskId && { taskId: owner.taskId }) },
       declinedText: "not yet",
     });
   },
