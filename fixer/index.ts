@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+export { cli } from "./cli.ts";
+
 export type ErrorReport = { title: string; detail: string; where: string; target?: string; error?: string; item?: string };
 export type TaskStart = { request: string; worktree: string; repo: string; model?: string };
 export type Started = { ok: true; worktree: string; dir: string; task: string; pane: string } | { ok: false; why: string };
