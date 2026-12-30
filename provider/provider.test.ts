@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { activity } from "./activity.ts";
 import { beforeWorktree } from "./before-worktree.ts";
 import { connect, prepare, serverArgs } from "./codex.ts";
+import { harnessPlugin } from "./harness.ts";
 import { history, reporter, type Launch } from "./history.ts";
 import { hookCommand, inspect, requireHook } from "./policy.ts";
 import { Server } from "./server.ts";
@@ -239,7 +240,23 @@ if (process.env.PASSE_CODEX_CONTRACT) {
     await server.initialize();
     const listed = await server.call("hooks/list", { cwds: [process.cwd()] });
     assert.ok(listed.data[0].hooks.some((h: any) => h.command === hookCommand && h.source === "sessionFlags" && h.trustStatus === "untrusted"), JSON.stringify(listed));
-    await server.call("skills/extraRoots/set", { extraRoots: [dir] });
+    const name = "passe-contract-example";
+    const skillsDir = join(dir, "example-plugin", "skills");
+    const skill = join(skillsDir, name, "SKILL.md");
+    mkdirSync(join(skillsDir, name), { recursive: true });
+    writeFileSync(skill, `---\nname: ${name}\ndescription: Check plugin skill discovery in Passe.\n---\nReport the current directory.\n`);
+    const skillServer = { ...fake, call: (method: string, params: unknown) =>
+      method.startsWith("skills/") ? server.call(method, params) : fake.call(method, params) } as Server;
+    for (const enabled of [true, false]) {
+      const spec = harnessPlugin.launch({
+        role: "session", model, interactive: true, taskHome: dir, sessionsDir: dir, stateDir: dir,
+        dirs: { agent: dir, extra: enabled ? [{ skillsDir }] : [] },
+      });
+      await prepare(skillServer, JSON.parse(spec.argv[2]), session, [dir]);
+      const { data } = await server.call("skills/list", { cwds: [process.cwd()], forceReload: true });
+      const matches = data[0].skills.filter((s: any) => s.name === name);
+      assert.deepEqual(matches.map((s: any) => [s.path, s.enabled]), enabled ? [[skill, true]] : []);
+    }
   } finally { server.close(); }
   const isolated = new Server(serverArgs("expo"), env);
   try {
