@@ -19,7 +19,7 @@ export type AskCardFace = { heading: string; subtitle?: string; subtitleKind?: "
 export type AskCardResult = { ok: true } | { ok: false; why: string };
 export type AskCardRunResult = { ok: true; note: string } | { ok: false; why: string };
 export type DiffReviewResult = { edited: true; diff: string } | { edited: false } | { error: string };
-export type AskCardActivity = { title: string; detail: string; doneTitle: string };
+export type AskCardActivity = { title: string; detail: string; doneTitle: string; quiet?: true };
 export type AskCardSession = { sessionId: string; cwd: string; worktree: string; named?: string };
 export type AskCardContext = {
   sessionId: string;
@@ -424,7 +424,7 @@ export function openMergeCard(
               return { ok: false, why: `Merge did not complete; check GitHub before retrying: ${e instanceof Error ? e.message : String(e)}` };
             }
           },
-          { title: "Merging", detail: command, doneTitle: "Merged" },
+          { title: "Merging", detail: command, doneTitle: "Merged", quiet: true },
         );
         if (!completed.ok) {
           trouble = completed.why;
