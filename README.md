@@ -207,7 +207,7 @@ The worktree is named `fix-<title>-<MMDD-HHMMSS>`, or `fix-N-failures-<MMDD-HHMM
 
 ## quiet-activity
 
-Hides the *Waking* and *Done* success notices from Activity, in both the live view and **Recent**. Failures such as *It was not woken* still show, and so does *Ending the task* when something is left behind.
+Hides routine notices from Activity, in both the live view and **Recent**: the progress of actions on a session, a merge, a Slack post or a login, and the success of actions you started yourself. `quiet-activity/index.ts` lists every hidden title and state. Failures, offers and the results of updates and commands still show. So does *It ended with a problem*, which newer Passe builds post when a session leaves something behind; older builds post that as *Done*, which is hidden.
 
 ## park-working
 
